@@ -45,9 +45,10 @@ TRIP_AREA, TRIP_PHOTOS = "Sample Cove, Maine", 16
 TREE = [("Ben Example", "parent", "Greta Example"), ("Ben Example", "parent", "Sam Example"),
         ("Ben Example", "sibling", "Ivy Example"), ("Ben Example", "partner", "Rosa Finch"),
         ("Greta Example", "parent", "Gilbert Elder"), ("Greta Example", "parent", "Imogen Elder"),
-        ("Greta Example", "sibling", "Rex Elder"),
-        ("Rex Elder", "child", "Meg Elder"), ("Rex Elder", "child", "Kit Elder"),
-        ("Sam Example", "parent", "Edna Example"), ("Edna Example", "parent", "Hugo Lake")]
+        ("Greta Example", "sibling", "Rex Elder"), ("Sam Example", "parent", "Edna Example"),
+        ("Edna Example", "parent", "Hugo Lake"), ("Sam Example", "sibling", "Nell Example"),
+        ("Nell Example", "child", "Meg Stone"), ("Nell Example", "child", "Kit Stone"),
+        ("Nell Example", "child", "Fay Stone")]
 BORN = {"Ben Example": "1988", "Greta Example": "1960", "Sam Example": "1960",
         "Gilbert Elder": "1932", "Imogen Elder": "1935-05-05"}
 RECIPES = ["""Imogen's Plum Cake
