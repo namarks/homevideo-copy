@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="__SITE_SHORT__">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" type="image/png" href="/static/icon-180.png">
+<title>__SITE_TITLE__</title>
+<meta name="site-version" content="__SITE_VERSION__">
+<link rel="stylesheet" href="/static/app.css?v=__SITE_VERSION__">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card" autocomplete="on">
+    <h1>__SITE_TITLE__</h1>
+    <label>Name<input name="username" autocomplete="username" autocapitalize="none" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Sign in</button>
+    <p class="login-error" id="login-error" role="alert"></p>
+  </form>
+</div>
+
+<div id="welcome" class="login" hidden>
+  <form id="welcome-form" class="login-card" autocomplete="on">
+    <h1 id="welcome-title">Welcome</h1>
+    <p class="welcome-text">This is __SITE_WHOSE__ home videos. Choose a password and you're in. Your phone can remember it for you.</p>
+    <input type="text" name="username" autocomplete="username" hidden>
+    <p class="welcome-text">Your sign-in name is <b id="welcome-username"></b>.</p>
+    <label>New password (at least 8 characters)<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label class="show-pw"><input type="checkbox" id="welcome-show"> Show password</label>
+    <button type="submit">Save password and start</button>
+    <p class="login-error" id="welcome-error" role="alert"></p>
+  </form>
+  <div id="welcome-bad" class="login-card" hidden>
+    <h1>This link no longer works</h1>
+    <p class="welcome-text">Welcome links work once and expire after two weeks. Ask __SITE_ASK__ for a new one, or sign in if you've already chosen a password.</p>
+    <button type="button" id="welcome-signin">Go to sign in</button>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <nav class="side" id="side" aria-label="Sections">
+    <a class="brand" href="#" data-home>__SITE_TITLE__</a>
+    <!-- A few places, each one word or two: what kind of thing, the map and the albums are on the Library page. -->
+    <button type="button" class="side-i" id="home-open" data-home><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Home</span></button>
+    <button type="button" class="side-i" id="library-open"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span>Library</span></button>
+    <button type="button" class="side-i" id="people-open"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c2.5 1 4 3 4 5.5"/></svg><span>People</span></button>
+    <button type="button" class="side-i" id="tree-open"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"/></svg><span>Family trees</span></button>
+    <div id="movies-group" hidden>
+      <button type="button" class="side-i" id="movies-open"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v12H3zM8 21h8M10 8.5v5l4.5-2.5z"/></svg><span>Movies and TV</span><span class="badge" data-requests-new></span></button>
+    </div>
+    <div id="mine-group" class="side-g" hidden>
+      <button type="button" class="side-i" id="mine-open" data-mine=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>My things</span></button>
+      <button type="button" class="side-add" id="add-open" hidden>+ Add photos or documents</button>
+    </div>
+    <div id="help-group" class="side-g">
+      <button type="button" class="side-i" id="help-open"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h8l10 10-8 8L3 12zM7.5 8.5h.01"/></svg><span>Help with dates and names <span id="help-count" class="badge"></span></span></button>
+    </div>
+  </nav>
+  <div class="main-col">
+    <header class="top" id="top">
+      <a class="brand top-brand" href="#" id="home" data-home>__SITE_SHORT__</a>
+      <div class="search">
+        <input id="q" type="search" placeholder="Search everything: Gilbert birthday 1990s" autocomplete="off"
+               autocapitalize="none" spellcheck="false" aria-label="Search">
+      </div>
+      <div class="me" id="me">
+        <button type="button" class="me-btn" id="me-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="me-menu">
+          <span id="me-name"></span><span class="av" id="me-av" aria-hidden="true"></span><span class="caret" aria-hidden="true">&#9662;</span>
+        </button>
+      </div>
+    </header>
+    <div class="me-menu" id="me-menu" role="menu" hidden>
+      <button type="button" role="menuitem" id="people-more" class="phone-only" data-more="people-open" hidden>People</button>
+      <button type="button" role="menuitem" id="tree-more" class="phone-only" data-more="tree-open" hidden>Family trees</button>
+      <button type="button" role="menuitem" id="help-more" class="phone-only" data-more="help-open" hidden>Help with dates and names</button>
+      <button type="button" role="menuitem" id="movies-more" class="phone-only" hidden>Movies and TV<em class="mm-n" data-requests-new></em></button>
+      <hr class="phone-only">
+      <button type="button" role="menuitem" id="explain-open" hidden>Who can see what</button>
+      <button type="button" role="menuitem" id="account-open">Account and password</button>
+      <button type="button" role="menuitem" id="changes-open" hidden>Recent changes<em class="mm-n" id="changes-n" hidden></em></button>
+      <button type="button" role="menuitem" id="report-open" data-report>Report a problem</button>
+      <div id="admin-nav" hidden>
+        <div class="mm-h">Manage</div>
+        <button type="button" role="menuitem" id="uploads-open" hidden>Add movies and TV</button>
+        <button type="button" role="menuitem" id="photos-open" hidden>Review photos</button>
+        <button type="button" role="menuitem" id="extras-open" hidden>Name disc extras</button>
+        <button type="button" role="menuitem" id="admin-open">Sharing, logins and server</button>
+      </div>
+      <hr>
+      <button type="button" role="menuitem" id="logout">Sign out</button>
+    </div>
+    <div class="homepage" id="homepage" hidden></div>
+    <main class="results">
+      <div id="mine-head" class="mine-head" hidden></div>
+      <div class="lib-bar" id="lib-bar">
+        <nav id="nav-kinds" class="lib-kinds" aria-label="What kind of thing"></nav>
+        <div id="nav-albums" class="lib-albums"></div>
+      </div>
+      <div class="results-head">
+        <button class="filters-toggle" id="filters-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="fsheet">Filters<span id="filters-n"></span></button>
+        <div class="fsheet" id="fsheet"><div class="fs-box">
+          <div class="fs-head"><b>Filters</b><button type="button" class="icon" id="filters-close" aria-label="Close">&times;</button></div>
+          <div class="fs-body">
+            <nav class="kinds" id="kinds" aria-label="What kind of thing" hidden></nav>
+            <div class="filters" id="facets" aria-label="Filters"></div>
+            <div class="fs-order" id="fs-order" role="group" aria-label="Order"></div>
+          </div>
+          <div class="fs-foot"><button type="button" class="link" id="filters-clear">Clear all</button><button type="button" class="primary" id="filters-done"></button></div>
+        </div></div>
+        <div class="results-tools">
+          <p id="count" class="count" aria-live="polite"></p>
+          <span class="viewsw" role="group" aria-label="Show as">
+            <button type="button" data-libview="grid" class="on" aria-pressed="true">Grid</button><button type="button" data-libview="map" aria-pressed="false">Map</button>
+          </span>
+          <button type="button" class="pillbtn" id="share-pick" aria-pressed="false" hidden>Pick to share</button>
+          <input type="checkbox" id="blank" hidden>
+          <select id="jump" class="jump" aria-label="Jump to a year" hidden></select>
+          <label class="sort">Sort
+            <select id="sort">
+              <option value="old">Oldest first</option>
+              <option value="new">Newest first</option>
+              <option value="tape">Tape order</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="chips-bar" id="chips"></div>
+      <div id="album-head" class="album-head" hidden></div>
+      <div id="grid"></div>
+      <nav id="rail" class="rail" aria-label="Years" hidden></nav>
+      <div id="map-wrap" class="map-wrap" hidden>
+        <div id="map" class="map" aria-label="Map of where things were taken"></div>
+        <p id="map-note" class="map-note" aria-live="polite"></p>
+        <aside id="map-panel" class="map-panel" aria-label="Here" hidden></aside>
+      </div>
+    </main>
+  </div>
+  <div class="sharebar" id="sharebar" role="region" aria-label="Share what you pick" hidden></div>
+  <nav class="tabbar" id="tabbar" aria-label="Sections">
+    <button type="button" data-go="home" class="on"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</button>
+    <button type="button" data-go="library"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Library</button>
+    <button type="button" data-go="add-open" id="tab-add" class="tab-add" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span id="tab-add-t">Add</span></button>
+    <button type="button" data-go="people-open" id="tab-people"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c2.5 1 4 3 4 5.5"/></svg>People</button>
+    <button type="button" data-go="mine" id="tab-mine" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>My things</button>
+    <button type="button" data-go="tree-open" id="tab-tree"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"/></svg>Trees</button>
+    <button type="button" data-go="me-btn"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button>
+  </nav>
+</div>
+
+<div id="scene" class="scene" hidden role="dialog" aria-modal="true" aria-labelledby="scene-title">
+  <div class="scene-bar">
+    <button type="button" id="scene-close" class="icon" aria-label="Close">&times;</button>
+    <span id="scene-pos"></span>
+    <span class="grow"></span>
+    <label class="play-on" title="When a video ends, play the next one from the row or list you opened it from (by date when there is none)"><input type="checkbox" id="play-on"> Keep playing</label>
+    <button type="button" id="scene-prev" class="pillbtn big">&lsaquo; Earlier</button>
+    <button type="button" id="scene-next" class="pillbtn big">Later &rsaquo;</button>
+  </div>
+  <div class="scene-body">
+    <div class="player">
+      <video id="video" controls playsinline preload="metadata"></video>
+      <div class="strip" id="strip"></div>
+      <div class="follow" id="follow" hidden></div>
+      <details class="fine" id="fine"><summary>Timeline, clips and speed</summary>
+      <div class="scrub" id="scrub">
+        <div class="clipnav">
+          <button type="button" id="clip-prev" class="pillbtn" title="Previous clip ( [ )">&lsaquo; Clip</button>
+          <span id="clip-info" class="clip-info"></span>
+          <button type="button" id="clip-next" class="pillbtn" title="Next clip ( ] )">Clip &rsaquo;</button>
+          <select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select>
+        </div>
+        <div class="timeline" id="timeline" role="slider" aria-label="Scrub through the scene" tabindex="0">
+          <div class="segs" id="segs"></div>
+          <div class="moments" id="moments"></div>
+          <div class="playhead" id="playhead"></div>
+          <div class="hover" id="hover" hidden><img id="hover-img" alt=""><span id="hover-label"></span></div>
+        </div>
+        <div class="clip-move" id="clip-move" hidden></div>
+        <div class="tl-foot"><span id="tl-now">0:00</span><span class="muted small">Drag the bar to scrub · ← → 10 s · [ ] clip · marks show breaks in filming</span><span id="tl-end"></span></div>
+      </div></details>
+    </div>
+    <div class="info" id="info"></div>
+    <div class="talk" id="talk"></div>
+    <div class="watch-next" id="around"></div>
+  </div>
+</div>
+<div id="tape" class="scene" hidden role="dialog" aria-modal="true" aria-labelledby="tape-title">
+  <div class="scene-bar">
+    <button type="button" id="tape-close" class="icon" aria-label="Close">&times;</button>
+    <b id="tape-title"></b> <span id="tape-about"></span>
+  </div>
+  <p id="tape-msg" class="tape-msg" role="status"></p>
+  <div class="tape-main" id="tape-main" hidden>
+    <div class="player tape-player" id="tape-player">
+      <video id="tape-video" playsinline preload="metadata"></video>
+      <div class="timeline" id="tape-bar" role="slider" aria-label="The whole tape" aria-valuemin="0" tabindex="0">
+        <div class="segs" id="tape-segs"></div>
+        <div class="playhead" id="tape-head"></div>
+        <div class="hover" id="tape-hover" hidden><img id="tape-hover-img" alt=""><span id="tape-hover-label"></span></div>
+      </div>
+      <div class="tl-foot"><span id="tape-now">0:00</span><span id="tape-end"></span></div>
+      <div class="tape-keys">
+        <button type="button" id="tape-play" class="pillbtn big">Play</button>
+        <button type="button" id="tape-back" class="pillbtn big" aria-label="Back 10 seconds">&minus;10 s</button>
+        <button type="button" id="tape-on" class="pillbtn big" aria-label="Forward 10 seconds">+10 s</button>
+        <select id="tape-speed" aria-label="Playback speed"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <button type="button" id="tape-full" class="pillbtn big">Full screen</button>
+      </div>
+      <div class="tape-this" id="tape-this"></div>
+      <section class="tape-cut" id="tape-cut" hidden></section>
+    </div>
+    <div class="tape-side">
+      <h3>Videos on this tape</h3>
+      <ol class="tape-list" id="tape-list"></ol>
+      <p class="muted small" id="tape-file"></p>
+    </div>
+  </div>
+</div>
+<div id="labeler" class="scene labeler" hidden role="dialog" aria-modal="true" aria-label="Help with dates and names">
+  <div class="scene-bar">
+    <button type="button" id="label-close" class="icon" aria-label="Close">&times;</button>
+    <span><b>Help with dates and names</b> <span id="label-progress" class="muted"></span></span>
+    <span class="grow"></span>
+    <select id="label-focus" aria-label="What to work on">
+      <option value="all">Dates and names</option>
+      <option value="dates">Dates</option>
+      <option value="people">Who's in it</option>
+      <option value="places">Places</option>
+    </select>
+  </div>
+  <div class="scene-body" id="label-body"></div>
+</div>
+<div id="account" class="scene sheet" hidden role="dialog" aria-modal="true" aria-label="Account">
+  <div class="scene-bar">
+    <button type="button" id="account-close" class="icon" aria-label="Close">&times;</button>
+    <b>Your account</b>
+  </div>
+  <div class="sheet-body">
+    <form id="password-form" class="login-card" autocomplete="on">
+      <h2>Change your password</h2>
+      <input type="text" name="username" autocomplete="username" hidden>
+      <label>Current password<input name="current" type="password" autocomplete="current-password" required></label>
+      <label>New password (at least 8 characters)<input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button type="submit">Change password</button>
+      <p class="login-error" id="password-msg" role="alert"></p>
+      <p class="muted small">Changing it signs you out on your other devices.</p>
+    </form>
+  </div>
+</div>
+<div id="changes" class="scene sheet" hidden role="dialog" aria-modal="true" aria-label="Recent changes">
+  <div class="scene-bar">
+    <button type="button" id="changes-close" class="icon" aria-label="Close">&times;</button>
+    <b id="changes-title">Recent changes</b>
+    <span class="grow"></span>
+    <label class="changes-who" id="changes-who" hidden>By <select id="changes-login" aria-label="Whose changes"></select></label>
+  </div>
+  <div class="sheet-body changes-sheet">
+    <div class="ptabs" id="changes-tabs" role="tablist" hidden></div>
+    <div class="changes-body" id="changes-body"></div>
+    <p id="changes-msg" class="people-msg" role="status"></p>
+  </div>
+</div>
+<div id="extras" class="scene sheet" hidden role="dialog" aria-modal="true" aria-label="Disc extras">
+  <div class="scene-bar">
+    <button type="button" id="extras-close" class="icon" aria-label="Close">&times;</button>
+    <b>Disc extras</b>
+  </div>
+  <div class="sheet-body changes-sheet">
+    <p class="muted small">Play one to see what it is, then give it a name and choose where it goes on the movie's page. One left without a name is shown by its number.</p>
+    <div id="extras-body"></div>
+    <p id="extras-msg" class="people-msg" role="status"></p>
+  </div>
+</div>
+<div id="who" class="apick who-ask" hidden role="dialog" aria-modal="true" aria-labelledby="who-h">
+  <div class="apick-card" id="who-card"></div>
+</div>
+
+<div id="apick" class="apick" hidden role="dialog" aria-modal="true" aria-labelledby="apick-h">
+  <div class="apick-card">
+    <h2 id="apick-h">Add to an album</h2>
+    <div id="apick-list" class="apick-list"></div>
+    <form id="apick-new" class="apick-new">
+      <h3 id="apick-new-h">Or start a new album</h3>
+      <label>Its name <input name="title" maxlength="80" placeholder="Christmas 1996" autocomplete="off"></label>
+      <label>What it is (if you like) <input name="description" maxlength="2000" autocomplete="off"></label>
+      <button type="submit">Create and add</button>
+    </form>
+    <p id="apick-msg" class="login-error" role="alert"></p>
+    <div class="apick-foot"><button type="button" id="apick-done">Done</button></div>
+  </div>
+</div>
+<p id="album-msg" class="people-msg album-msg" role="status"></p>
+<div id="report" class="scene sheet" hidden role="dialog" aria-modal="true" aria-label="Report a problem">
+  <div class="scene-bar">
+    <button type="button" id="report-close" class="icon" aria-label="Close">&times;</button>
+    <b>Report a problem</b>
+  </div>
+  <div class="sheet-body">
+    <form id="report-form" class="login-card">
+      <h2>What went wrong?</h2>
+      <label>Say it in your own words: what you were trying to do, and what happened instead
+        <textarea name="text" rows="6" maxlength="4000" required></textarea></label>
+      <button type="submit">Send</button>
+      <p class="login-error" id="report-msg" role="alert"></p>
+      <p class="muted small">It goes to whoever looks after this site, together with the page you were on. Nothing else is sent.</p>
+    </form>
+    <div class="login-card" id="report-thanks" hidden>
+      <h2>Thank you</h2>
+      <p>It was sent. Someone will take a look.</p>
+      <button type="button" id="report-done">Close</button>
+    </div>
+  </div>
+</div>
+<div id="admin" class="scene sheet" hidden role="dialog" aria-modal="true" aria-labelledby="admin-title">
+  <div class="scene-bar">
+    <button type="button" id="admin-close" class="icon" aria-label="Close">&times;</button>
+    <b id="admin-title">Manage</b>
+    <div class="ptabs" id="admin-tabs" role="tablist" aria-label="Manage">
+      <button type="button" role="tab" class="ptab" data-mg-tab="sharing">Sharing</button>
+      <button type="button" role="tab" class="ptab" data-mg-tab="logins">Logins<span class="mg-long"> and site name</span></button>
+      <button type="button" role="tab" class="ptab" data-mg-tab="server">Server</button>
+    </div>
+  </div>
+  <div class="sheet-body" id="manage-sharing" role="tabpanel" aria-label="Sharing" hidden>
+    <div id="mg-sharing" class="mg"></div>
+    <div id="movies-for" class="mg-box" hidden>
+      <h2>Movies and TV shows</h2>
+      <p>The website still hides them from everyone but admins. The apps show them to each person who has them ticked under Logins.</p>
+      <label class="show-pw"><input type="checkbox" id="movies-for-all"> Show them on the website too, to the same people</label>
+      <p class="login-error" id="movies-for-msg" role="status"></p>
+    </div>
+  </div>
+  <div class="sheet-body" id="manage-logins" role="tabpanel" aria-label="Logins and site name" hidden>
+    <div id="admin-link-box" class="link-box" hidden></div>
+    <div id="admin-users"></div>
+    <form id="add-user-form" class="login-card add-user">
+      <h2>Add someone</h2>
+      <label>Their name<input name="display_name" placeholder="First Last" required></label>
+      <label>Sign-in name<input name="username" placeholder="josephine" autocapitalize="none" spellcheck="false" required></label>
+      <label class="show-pw"><input type="checkbox" name="can_edit" checked> Can edit names, dates and places</label>
+      <button type="submit">Add and make a welcome link</button>
+      <p class="login-error" id="add-user-msg" role="alert"></p>
+    </form>
+    <form id="site-name-form" class="login-card add-user">
+      <h2>The site's name</h2>
+      <label>Name on every page<input name="site_title" maxlength="60" value="__SITE_TITLE_SET__" placeholder="__SITE_TITLE__"></label>
+      <label>Name under the icon on a phone's home screen (short)<input name="site_short" maxlength="24" value="__SITE_SHORT_SET__" placeholder="__SITE_SHORT__"></label>
+      <label>Family name, for the welcome message ("the Smith family's home videos")<input name="site_family" maxlength="40" value="__SITE_FAMILY__" placeholder="Smith"></label>
+      <label>Who to ask for a new welcome link<input name="site_contact" maxlength="40" value="__SITE_CONTACT__" placeholder="whoever invited you"></label>
+      <button type="submit">Save the name</button>
+      <p class="login-error" id="site-name-msg" role="alert"></p>
+    </form>
+  </div>
+  <div class="sheet-body" id="manage-server" role="tabpanel" aria-label="Server" hidden>
+    <div id="mg-server" class="mg"></div>
+    <div id="mg-read" class="mg"></div>
+  </div>
+</div>
+<div id="people" class="scene people-sheet" hidden role="dialog" aria-modal="true" aria-label="People">
+  <div class="scene-bar">
+    <button type="button" id="people-close" class="icon" aria-label="Close">&times;</button>
+    <button type="button" id="people-back" class="pillbtn" hidden>&lsaquo; Everyone</button>
+    <b id="people-title">People</b>
+  </div>
+  <div class="people-body" id="people-body"></div>
+  <p id="people-msg" class="people-msg" role="status"></p>
+</div>
+<div id="tree" class="scene people-sheet tree-sheet" hidden role="dialog" aria-modal="true" aria-label="Family trees">
+  <div class="scene-bar">
+    <button type="button" id="tree-close" class="icon" aria-label="Close">&times;</button>
+    <b>Family trees</b>
+    <span class="grow"></span>
+    <button type="button" class="pillbtn" id="tree-side-btn" hidden>Tree gaps</button>
+    <input id="tree-find" list="tree-names" placeholder="Find someone…" autocomplete="off" aria-label="Find someone in the tree">
+    <datalist id="tree-names"></datalist>
+    <span class="tree-zoom">
+      <button type="button" class="pillbtn" id="tree-out" aria-label="Zoom out" title="Zoom out (−)">&minus;</button>
+      <input type="range" id="tree-zoom" min="20" max="250" step="1" value="100" aria-label="Zoom" title="Zoom (or ⌘/Ctrl + scroll, or pinch)">
+      <button type="button" class="pillbtn" id="tree-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      <button type="button" class="pillbtn" id="tree-fit" title="Show the whole picture (0)">Fit</button>
+    </span>
+  </div>
+  <div class="tree-bar">
+    <b id="tree-on" class="tree-on"></b>
+    <select id="tree-which" class="tree-which" hidden aria-label="Which family's tree" title="Each family has a tree of its own: yours, and any friends' families"></select>
+    <span class="tree-mode" role="group" aria-label="How much of the tree">
+      <button type="button" class="pillbtn on" data-t-mode="close">Close family</button>
+      <button type="button" class="pillbtn" data-t-mode="all">Everyone</button>
+    </span>
+    <button type="button" class="pillbtn" id="tree-recenter" title="Back to the person the tree is drawn around (C)">Recenter</button>
+    <button type="button" class="pillbtn" id="tree-me" title="Your own family (H)">My family</button>
+  </div>
+  <div class="tree-view" id="tree-view"><div class="tree-canvas" id="tree-canvas"></div></div>
+  <canvas class="tree-mini" id="tree-mini" hidden aria-label="Map of the whole tree: drag the box to move around"></canvas>
+  <div class="thover" id="tree-hover" hidden role="tooltip"></div>
+  <aside class="tree-side" id="tree-side" hidden aria-label="What the tree still lacks">
+    <div class="tside-head"><div class="ptabs tside-tabs" id="tree-side-tabs" role="tablist"></div>
+      <span class="muted small" id="tree-side-hint"></span>
+      <input id="tree-side-q" placeholder="Search names" autocomplete="off" aria-label="Search names"></div>
+    <div class="tside-list"></div>
+  </aside>
+  <div class="tree-pop" id="tree-pop" hidden></div>
+  <p id="tree-msg" class="people-msg" role="status"></p>
+</div>
+<div id="movies" class="scene people-sheet movies-sheet" hidden role="dialog" aria-modal="true" aria-label="Movies">
+  <div class="scene-bar">
+    <button type="button" id="movies-close" class="icon" aria-label="Close">&times;</button>
+    <button type="button" id="movies-back" class="pillbtn" hidden>&lsaquo; All movies</button>
+    <nav class="watch-tabs" id="movies-tabs" aria-label="Movies and TV">
+      <button type="button" data-watch="movies" class="on" aria-current="page">Movies</button><button type="button" data-watch="shows">TV shows</button><button type="button" data-watch="discs">Discs and requests<span class="badge" data-requests-new></span></button>
+    </nav>
+    <b id="movies-title" hidden>Movies</b>
+    <span class="grow"></span>
+    <input id="movies-find" type="search" placeholder="Find a movie" autocomplete="off" aria-label="Find a movie" hidden>
+  </div>
+  <div class="people-body" id="movies-body"></div>
+</div>
+<div id="deleted" class="scene people-sheet movies-sheet" hidden role="dialog" aria-modal="true" aria-label="Recently deleted">
+  <div class="scene-bar">
+    <button type="button" id="deleted-close" class="icon" aria-label="Close">&times;</button>
+    <b>Recently deleted</b>
+  </div>
+  <div class="people-body" id="deleted-body"></div>
+</div>
+<div id="explain" class="scene people-sheet movies-sheet" hidden role="dialog" aria-modal="true" aria-label="Who can see what">
+  <div class="scene-bar">
+    <button type="button" id="explain-close" class="icon" aria-label="Close">&times;</button>
+    <b>Who can see what</b>
+  </div>
+  <div class="people-body" id="explain-body"></div>
+</div>
+<div id="add" class="scene people-sheet movies-sheet" hidden role="dialog" aria-modal="true" aria-label="Add photos or documents">
+  <div class="scene-bar">
+    <button type="button" id="add-close" class="icon" aria-label="Close">&times;</button>
+    <b>Add</b>
+  </div>
+  <div class="people-body" id="add-body"></div>
+  <!-- (No "accept": a phone then hands over the photo itself, not a converted copy.) -->
+  <input type="file" id="add-files" multiple hidden aria-label="Choose photos or documents">
+</div>
+<div id="discs" class="scene people-sheet movies-sheet" hidden role="dialog" aria-modal="true" aria-label="Discs and requests">
+  <div class="scene-bar">
+    <button type="button" id="discs-close" class="icon" aria-label="Close">&times;</button>
+    <nav class="watch-tabs" aria-label="Movies and TV">
+      <button type="button" data-watch="movies">Movies</button><button type="button" data-watch="shows">TV shows</button><button type="button" data-watch="discs" class="on" aria-current="page">Discs and requests<span class="badge" data-requests-new></span></button>
+    </nav>
+  </div>
+  <div class="people-body" id="discs-body"></div>
+</div>
+<div id="uploads" class="scene people-sheet movies-sheet" hidden role="dialog" aria-modal="true" aria-label="Add movies and TV">
+  <div class="scene-bar">
+    <button type="button" id="uploads-close" class="icon" aria-label="Close">&times;</button>
+    <b>Add movies and TV</b>
+  </div>
+  <div class="people-body" id="uploads-body"></div>
+  <input type="file" id="up-folder" webkitdirectory multiple hidden aria-label="Choose a folder">
+  <input type="file" id="up-files" multiple hidden accept="video/*,.mkv,.m2ts,.ts,.avi" aria-label="Choose files">
+</div>
+<div id="photos" class="scene people-sheet photos-sheet" hidden role="dialog" aria-modal="true" aria-label="Photos">
+  <div class="scene-bar">
+    <button type="button" id="photos-close" class="icon" aria-label="Close">&times;</button>
+    <b id="photos-title">Photos</b>
+  </div>
+  <div class="people-body" id="photos-body"></div>
+  <p id="photos-msg" class="people-msg" role="status"></p>
+</div>
+<div id="photo-view" class="photo-view" hidden tabindex="-1" role="dialog" aria-modal="true" aria-label="Photo">
+  <button type="button" id="pv-close" class="icon" aria-label="Close">&times;</button>
+  <div id="pv-top" class="pv-top"></div>
+  <button type="button" id="pv-prev" class="pillbtn big" aria-label="Previous photo">&lsaquo;</button>
+  <button type="button" id="pv-info" class="pillbtn pv-info-btn" aria-pressed="false" title="Details: when, where, camera, who (key i)"><b>i</b> Details</button>
+  <figure class="pv-fig"><div class="pv-stage"><img id="pv-img" alt=""><video id="pv-live" class="pv-live" playsinline preload="none" hidden></video><button type="button" id="pv-live-btn" class="pv-live-btn" hidden title="Play the Live Photo (or press and hold the photo)"><span aria-hidden="true">◉</span> LIVE</button><div id="pv-boxes" class="pv-boxes" hidden></div><video id="pv-clip" class="pv-clip" controls playsinline preload="metadata" tabindex="0" hidden></video><button type="button" id="pv-clip-btn" class="pv-clip-btn" hidden aria-label="Play this video"><span aria-hidden="true">▶</span></button></div><span id="pv-load" class="pv-load" aria-live="polite"></span><figcaption id="pv-cap"></figcaption><div id="pv-day" class="pv-day" role="group" aria-label="Photos of this day" hidden></div></figure>
+  <aside id="pv-panel" class="pv-panel" hidden aria-label="Photo info"></aside>
+  <button type="button" id="pv-next" class="pillbtn big" aria-label="Next photo">&rsaquo;</button>
+  <article id="doc-page" class="doc-page" hidden aria-labelledby="doc-title"></article>
+</div>
+<dialog id="doc-look" class="doc-look" aria-label="The page, larger"><img alt=""><button type="button" class="pillbtn" aria-label="Close">Close</button></dialog>
+<div id="faces" class="scene faces-sheet" hidden tabindex="-1" role="dialog" aria-modal="true" aria-label="Faces">
+  <div class="scene-bar">
+    <button type="button" id="faces-close" class="icon" aria-label="Close">&times;</button>
+    <span class="faces-head"><b>Faces</b> <span id="faces-title" class="muted"></span></span>
+    <span class="grow"></span>
+    <span id="faces-left" class="faces-left muted" hidden></span>
+    <button type="button" id="faces-grab" class="pillbtn" hidden title="Tag faces in the video where you paused it">Video at <span id="faces-grab-at"></span></button>
+  </div>
+  <div class="faces-body">
+    <div class="faces-main" id="faces-main">
+      <p class="hint faces-help" id="faces-help"></p>
+      <div class="faces-stage">
+        <button type="button" id="faces-prev" class="pillbtn big" aria-label="Previous picture">&lsaquo;</button>
+        <div class="faces-pic" id="faces-pic"><img id="faces-img" alt="" draggable="false"><div id="faces-boxes" class="faces-boxes"></div><video id="faces-clip" class="faces-clip" playsinline preload="none" hidden></video></div>
+        <button type="button" id="faces-next" class="pillbtn big" aria-label="Next picture">&rsaquo;</button>
+      </div>
+      <div class="faces-pos"><span id="faces-pos" class="muted"></span>
+        <button type="button" id="faces-play" class="pillbtn small" title="Watch the few seconds around this picture: how someone moves and sounds often says who it is">&#9654; Play this moment</button>
+        <label class="small"><input type="checkbox" id="faces-all"> Show every picture</label></div>
+    </div>
+    <div class="faces-side" id="faces-side">
+      <p id="faces-msg" class="faces-msg" role="status"></p>
+      <div id="faces-offer" class="faces-offer" hidden></div>
+      <div id="faces-pop" class="faces-pop" hidden></div>
+      <div id="faces-idle" class="faces-idle" hidden></div>
+    </div>
+    <div id="faces-strip" class="faces-strip"></div>
+  </div>
+</div>
+<div id="newver" class="newver" hidden role="status">The site has been updated. <button type="button" class="pillbtn" id="newver-go">Reload</button></div>
+<script type="module" src="/static/v/__SITE_VERSION__/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+{
+  "tape": "example.mov",
+  "source": "Made-up example: where each event starts on a tape, timed by hand. Make one per tape you want to check `homevideo score` against.",
+  "tolerance_seconds": 0.1,
+  "end": 1500.0,
+  "events": [
+    {
+      "start": 0.0,
+      "title": "Event 1"
+    },
+    {
+      "start": 41.5,
+      "title": "Event 2"
+    },
+    {
+      "start": 163.0,
+      "title": "Event 3"
+    },
+    {
+      "start": 298.75,
+      "title": "Event 4"
+    },
+    {
+      "start": 512.25,
+      "title": "Event 5"
+    },
+    {
+      "start": 1033.5,
+      "title": "Event 6"
+    },
+    {
+      "start": 1190.0,
+      "title": "Event 7"
+    },
+    {
+      "start": 1322.5,
+      "title": "Event 8"
+    }
+  ]
+}

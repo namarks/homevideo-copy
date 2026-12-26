@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "homevideo"
+version = "0.1.0"
+description = "Split digitized home-video tapes into scene clips with per-clip metadata."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "scenedetect>=0.6.4",
+    "opencv-python-headless>=4.8",
+    "pillow>=10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyflakes>=3", "pillow-heif>=0.16"]
+ocr = ["pyobjc-framework-Vision>=10; sys_platform == 'darwin'"]
+faces = ["onnxruntime>=1.17", "numpy>=1.24", "scipy>=1.10"]
+heic = ["pillow-heif>=0.16"]   # iPhone photos (HEIC) off a Mac
+
+[project.scripts]
+homevideo = "homevideo.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"homevideo.site" = ["static/*", "static/js/*"]
+"homevideo.importer" = ["*.swift"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

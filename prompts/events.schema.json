@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["events"],
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["first_clip", "last_clip", "title", "description", "setting",
+                     "location_guess", "on_screen_date", "people_summary", "confidence"],
+        "properties": {
+          "first_clip": {"type": "integer"},
+          "last_clip": {"type": "integer"},
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "setting": {"type": "string"},
+          "location_guess": {"type": ["string", "null"]},
+          "on_screen_date": {"type": ["string", "null"]},
+          "people_summary": {"type": "string"},
+          "confidence": {"type": "string", "enum": ["high", "medium", "low"]}
+        }
+      }
+    }
+  }
+}
