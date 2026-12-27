@@ -592,6 +592,16 @@ export function familyAlbum(named) {
   return [...groups.values()].sort((x, y) => rank(x) - rank(y) || y.big - x.big || y.people.length - x.people.length);
 }
 
+/** The people closest to whoever is signed in, nearest first (none where that isn't known). */
+export function closestTo(named) {
+  if (!near.list || near.named !== named || near.data !== tr.data) {
+    const close = familyAlbum(named).find(g => g.key === "close");
+    near = { named, data: tr.data, list: close ? close.people.map(x => x.p) : [] };
+  }
+  return near.list;
+}
+let near = {};
+
 /** The tree as it is now, for the People page's groups (null where there is none). */
 export async function treeForPeople() {
   let d = null;

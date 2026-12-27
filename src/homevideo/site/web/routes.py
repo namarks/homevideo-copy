@@ -14,6 +14,8 @@ Routes (all but the login page and static files need a signed-in session):
                                     commit the server's code was loaded from, the commit
                                     the checkout is on now, the page files' version
     GET  /api/me                    who is signed in
+    POST /api/me                    {i_am: id | null}: who you are on the family tree
+                                    (null: rather not say); ``me`` of /api/family goes by it
     POST /api/login                 {username, password} -> session cookie
     POST /api/logout
     GET  /api/invite/<token>        whose welcome link this is (no session needed)
@@ -785,6 +787,8 @@ class Routes:
                 return self.error(400, str(exc))
         if method == "POST" and parts == ["api", "password"]:
             return self.change_password(user)
+        if method == "POST" and parts == ["api", "me"]:
+            return self.say_who(user)
         if method == "POST" and len(parts) == 3 and parts[:2] == ["api", "questions"]:
             return self.answer(parts[2], user)
         if method == "POST" and len(parts) == 3 and parts[:2] == ["api", "people"]:

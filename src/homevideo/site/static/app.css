@@ -36,6 +36,25 @@ a { color: inherit; }
   background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; }
 .login-error, .edit-error { color: #c0392b; margin: 0; min-height: 1em; }
 
+/* The door: a drawing beside what is asked, on a phone above it. */
+.login.door { padding: 0; grid-template-columns: 1.2fr 1fr; place-items: stretch; }
+.door-pic { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.door .login-card { align-self: center; justify-self: center; width: min(420px, 100%); padding: 32px 28px; gap: 16px; border: 0; background: none; box-shadow: none; }
+.door .login-card h1 { letter-spacing: -.02em; line-height: 1.1; }
+.door .login-card label { font-size: var(--t-m); }
+.door .login-card input:not([type=checkbox]) { padding: 14px 16px; border-width: 1.5px; border-radius: 12px; }
+.door .login-card button { min-height: 52px; border-radius: 12px; font-size: var(--t-l); }
+.door .show-pw input { width: 20px; height: 20px; }
+@media (max-width: 800px) {
+  .login.door { grid-template-columns: none; grid-template-rows: minmax(150px, 34vh) auto; align-content: start; }
+  .door .login-card { align-self: start; margin-top: -26px; border-radius: 26px 26px 0 0; background: var(--bg); padding: 26px 22px 40px; width: min(480px, 100%); }
+}
+/* Which one is you? */
+.whoami { width: min(760px, 100%); align-self: start; padding: 5vh 0 24px; }
+.whoami h1 { margin: 0 0 8px; font-size: var(--t-1); letter-spacing: -.02em; line-height: 1.1; }
+.whoami > .muted { margin: 0 0 18px; }
+.whoami > input { width: min(420px, 100%); margin-bottom: 18px; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel); color: inherit; font-size: var(--t-l); }
+
 /* header */
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px;
   padding: 10px 18px; padding-top: max(10px, env(safe-area-inset-top));

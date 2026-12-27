@@ -1,6 +1,7 @@
 // account.js: welcome links, the account sheet, Recent changes, Report a problem, logins (admins).
 // One of the page's files (browser modules, no build step): main.js loads them all.
 
+import { accountWho } from "./whoami.js";
 import { $, enc, esc, state } from "./core.js";
 import { api, showLogin, start } from "./session.js";
 import { loadItems, replaceOthers, setPlayList } from "./library.js";
@@ -35,8 +36,8 @@ export async function showWelcome(token) {
 }
 
 setup.push(() => {
-  $("#welcome-show").addEventListener("change", ev => {
-    $("#welcome-form").password.type = ev.target.checked ? "text" : "password";
+  document.addEventListener("change", ev => {  // "Show password", signing in and choosing one
+    if (ev.target.matches("[data-show-pw]")) ev.target.closest("form").password.type = ev.target.checked ? "text" : "password";
   });
   $("#welcome-form").addEventListener("submit", async ev => {
     ev.preventDefault();
@@ -46,7 +47,7 @@ setup.push(() => {
         body: { password: ev.target.password.value } });
       ev.target.password.value = ""; welcomeToken = null;
       $("#welcome").hidden = true;
-      state.user = r.user; start();
+      state.user = r.user; start(true);
     } catch (e) { $("#welcome-error").textContent = e.message; }
   });
   $("#welcome-signin").addEventListener("click", () => { $("#welcome").hidden = true; showLogin(); });
@@ -67,7 +68,7 @@ setup.push(() => {
   $("#account-open").addEventListener("click", () => {
     $("#password-form").reset(); $("#password-msg").textContent = "";
     $("#password-form").username.value = state.user.username;
-    openSheet("#account");
+    openSheet("#account"); accountWho();
   });
   $("#account-close").addEventListener("click", () => closeSheet("#account"));
 });

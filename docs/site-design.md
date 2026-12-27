@@ -196,6 +196,7 @@ the rest. Each file says in its first lines what it holds.
 | `motion.js` | How a picture grows from where it was tapped and goes back, and how pictures arrive (`data-c`: the colour of a photo's place, from `site/colours.py`). |
 | `suggest.js`, `ideas.js` | Under the search, from the first letter: who and what it could be about (`ideas.js` is pure), and what to try when nothing fits. |
 | `filters.js` | The Filters sheet: the kinds, the filters (`#facets`, drawn by `library.js`), the order, grid or map. |
+| `whoami.js` | "Which one is you?": asked once, on a first visit; the same choice on the account sheet. |
 | `people.js`, `tree.js` | People and person pages (`pp`); the family trees (`tr`: one per family nobody linked to another, `treeGroups` in `search.js`). |
 | `photos.js`, `captions.js`, `albums.js`, `deep.js` | The viewer for photos and recipes (`ph`; documents open in it too); captions; favorites and albums; search by what was said or shown. |
 | `documents.js`, `reading.js` | A document open to read (`rd`), a page of its own in that viewer: its pages beside their words, its details at the end; `reading.js` is pure: how typed words are split into languages, pages and notes (`tests/test_site_reading.py`). |

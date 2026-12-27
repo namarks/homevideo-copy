@@ -96,6 +96,17 @@ def test_family_tree_for_drawing(site, tmp_path):
     ben(base + "/api/people/info", "POST", {"name": "Imogen", "nickname": "Ben"})
     assert json.loads(ben(base + "/api/family")[2])["me"] == by["Imogen"]["id"]
     assert json.loads(viewer(base + "/api/family")[2])["me"] is None
+    # Each says for themselves who they are, view-only logins too; it counts over the name.
+    who = lambda call, pid: call(base + "/api/me", "POST", {"i_am": pid})
+    assert json.loads(viewer(base + "/api/me")[2])["user"]["asked_who"] is False
+    assert who(viewer, 987654)[0] == 404 and who(viewer, "Imogen")[0] == 404
+    status, _, body = who(viewer, by["Kid Example"]["id"])
+    assert status == 200 and json.loads(body)["user"]["asked_who"] is True
+    assert json.loads(viewer(base + "/api/family")[2])["me"] == by["Kid Example"]["id"]
+    assert json.loads(ben(base + "/api/family")[2])["me"] == by["Imogen"]["id"]
+    # Passed over: not asked again, and nobody.
+    assert json.loads(who(viewer, None)[2])["user"]["asked_who"] is True
+    assert json.loads(viewer(base + "/api/family")[2])["me"] is None
 
 
 def test_tree_comes_first_while_faces_are_worked_out_and_pets_are_not_offered(lib, tmp_path):  # noqa: F811

@@ -39,7 +39,10 @@ class Tree:
                     "families": families}
         access = self.access()
         user = access.user if access else {}
-        tree["me"] = self.faces.own_person(
+        # Who they said they are, else whoever goes by the login's name.
+        said = user.get("person_id")
+        said = self.faces.survivors([said])[said] if said else None
+        tree["me"] = said if said in {p["id"] for p in tree["people"]} else self.faces.own_person(
             [user.get("display_name") or "", user.get("username") or ""], tree)
         if not self.family_ready():
             self.warm_soon()  # it may well be done within a couple of seconds

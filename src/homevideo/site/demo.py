@@ -452,6 +452,8 @@ def build(root: Path) -> Path:
         store.set_user(login, shown, PASSWORD, can_edit=can_edit)
         if admin:
             store.update_user(login, is_admin=True)
+        else:  # (nobody in the demo's family, and asked before: not on a first visit)
+            store.say_person(login, None)
     papers = root / "documents" / "Gilbert Elder"
     for name in ("Letter 1958-02-11", "Report card 1941", "Ferry pass August 1952"):
         _picture(papers / f"{name}.jpg", rng, name)

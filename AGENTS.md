@@ -694,6 +694,12 @@ list in the tree bar shows when there are several and draws the chosen one).
 Who a login is there is `me` in `/api/family` (`FaceStore.own_person`): the person of
 their whole name, else of their first name or nickname, and of several namesakes the
 one with the most faces here.
+What someone says of themselves counts over that: `POST /api/me {i_am}` keeps their person
+id with the login (`users.person_id`; 0: asked, and passed over). The page asks once, over
+Home (`meetFamily` in static/js/whoami.js): after a welcome link, and where nobody goes by
+the login's name. The account sheet says who it is and lets them say otherwise. Home's
+faces and People begin with whoever is closest to them. The sign-in page anyone can
+open shows a drawing (static/welcome.svg), never a photo of the family.
 Anyone can be linked to anyone: the Tree gaps form ("To add" and "Not family"
 rows) takes a person in a tree, another named person, a friend set aside or
 someone new, and a link between two people outside every tree starts a tree of

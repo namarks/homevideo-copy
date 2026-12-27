@@ -14,24 +14,29 @@
 <!-- scripts -->
 </head>
 <body>
-<div id="login" class="login" hidden>
+<!-- (The picture is a drawing: anyone can open this page, so no photo of the family is on it.) -->
+<div id="login" class="login door" hidden>
+  <img class="door-pic" src="/static/welcome.svg?v=__SITE_VERSION__" alt="">
   <form id="login-form" class="login-card" autocomplete="on">
     <h1>__SITE_TITLE__</h1>
-    <label>Name<input name="username" autocomplete="username" autocapitalize="none" required></label>
+    <label>Your name<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <label class="show-pw"><input type="checkbox" data-show-pw> Show password</label>
     <button type="submit">Sign in</button>
     <p class="login-error" id="login-error" role="alert"></p>
+    <p class="welcome-text">Trouble signing in? Ask __SITE_ASK__ for a new link. It lets you choose a new password.</p>
   </form>
 </div>
 
-<div id="welcome" class="login" hidden>
+<div id="welcome" class="login door" hidden>
+  <img class="door-pic" src="/static/welcome.svg?v=__SITE_VERSION__" alt="">
   <form id="welcome-form" class="login-card" autocomplete="on">
     <h1 id="welcome-title">Welcome</h1>
     <p class="welcome-text">This is __SITE_WHOSE__ home videos. Choose a password and you're in. Your phone can remember it for you.</p>
     <input type="text" name="username" autocomplete="username" hidden>
     <p class="welcome-text">Your sign-in name is <b id="welcome-username"></b>.</p>
     <label>New password (at least 8 characters)<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-    <label class="show-pw"><input type="checkbox" id="welcome-show"> Show password</label>
+    <label class="show-pw"><input type="checkbox" id="welcome-show" data-show-pw> Show password</label>
     <button type="submit">Save password and start</button>
     <p class="login-error" id="welcome-error" role="alert"></p>
   </form>
@@ -39,6 +44,18 @@
     <h1>This link no longer works</h1>
     <p class="welcome-text">Welcome links work once and expire after two weeks. Ask __SITE_ASK__ for a new one, or sign in if you've already chosen a password.</p>
     <button type="button" id="welcome-signin">Go to sign in</button>
+  </div>
+</div>
+
+<!-- Asked once, on a first visit: who the login is in the family (whoami.js). -->
+<div id="whoami" class="login" hidden role="dialog" aria-modal="true" aria-labelledby="whoami-title">
+  <div class="whoami">
+    <h1 id="whoami-title">Hello! Which one is you?</h1>
+    <p class="muted">Then Home can start with your own family.</p>
+    <input id="whoami-q" type="search" placeholder="Find your name" autocomplete="off" aria-label="Find your name">
+    <div id="whoami-list" class="pgrid large"></div>
+    <p class="login-error" id="whoami-msg" role="alert"></p>
+    <button type="button" class="pillbtn big" id="whoami-skip">Skip this</button>
   </div>
 </div>
 
@@ -258,6 +275,11 @@
       <p class="login-error" id="password-msg" role="alert"></p>
       <p class="muted small">Changing it signs you out on your other devices.</p>
     </form>
+    <div class="login-card" id="account-who" hidden>
+      <h2>You in the family</h2>
+      <p class="welcome-text" id="account-who-is"></p>
+      <button type="button" id="account-who-change">Say who you are</button>
+    </div>
   </div>
 </div>
 <div id="changes" class="scene sheet" hidden role="dialog" aria-modal="true" aria-label="Recent changes">
