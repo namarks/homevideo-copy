@@ -203,7 +203,7 @@ export function renderHome() {
 /** Whose daily iCloud copy has stopped: said to them, and to who looks after the server. */
 const stoppedHtml = () => ((state.icloud && state.icloud.stopped) || []).map(s => `<p class="add-keep" role="status">${s.you
   ? `<b>Your iCloud photos aren't being copied any more.</b> <a class="link" href="/icloud">${s.state === "expired" ? "Sign in again" : "See why"}</a>`
-  : `<b>${esc(s.name)}'s iCloud photos aren't being copied any more.</b> ${s.state === "expired" ? "They need to sign in again, on their own iCloud page here." : "The server keeps trying."}`}</p>`).join("");
+  : `<b>${esc(s.name)}'s iCloud photos aren't being copied any more.</b> ${s.state === "expired" ? "They need to sign in again, on their own iCloud page here." : s.full ? "There is no room left on the server." : "The server keeps trying."}`}</p>`).join("");
 
 // ---- rows that are paged, not dragged ----------------------------------------
 // A row shows as many whole cards as fit (--hn, from the page's width) and has
