@@ -108,11 +108,19 @@ function albumLabel(key) {
   return !inside.length ? (key.startsWith("doc:") ? "Add to a stack" : "Add to album") : inside.length === 1 ? `In “${inside[0].title}”` : `In ${inside.length} ${inside.every(isStack) ? "stacks" : "albums"}`;
 }
 
+const albumWord = key => { const n = col.albums.filter(a => a.items.includes(key)).length; return !n ? "Album" : `In ${n} ${n === 1 ? "album" : "albums"}`; };
+
 /** The heart and "Add to album" for one item (a video, photo, document or recipe). */
 export const collectHtml = key => `<span class="collect">${favHtml(key)}${state.user.can_edit ? albumHtml(key) : ""}</span>`;
 export function favHtml(key) {
   const on = col.favorites.has(key);
   return `<button type="button" class="pillbtn favbtn${on ? " on" : ""}" data-fav="${esc(key)}" aria-pressed="${on}" aria-label="Favorite" title="Your own list: only you see your favorites">${favLabel(on)}</button>`;
+}
+/** The same two as pictures with a word under them (the video page). */
+export function collectIcons(key) {
+  const on = col.favorites.has(key);
+  return `<button type="button" class="vact favbtn${on ? " on" : ""}" data-fav="${esc(key)}" aria-pressed="${on}" title="Your own list: only you see your favorites"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20C5 15 3 11 4 8c1-4 6-4 8 0 2-4 7-4 8 0 1 3-1 7-8 12Z"/></svg>Favorite</button>${state.user.can_edit
+    ? `<button type="button" class="vact" data-album-add="${esc(key)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h11v11H4zM8 4h12v11M9.500 10v5M7 12.500h5"/></svg><span data-album-t>${esc(albumWord(key))}</span></button>` : ""}`;
 }
 export const albumHtml = key => `<button type="button" class="pillbtn" data-album-add="${esc(key)}">${esc(albumLabel(key))}</button>`;
 
@@ -120,9 +128,12 @@ export const albumHtml = key => `<button type="button" class="pillbtn" data-albu
 function paintCollect() {
   for (const b of document.querySelectorAll("[data-fav]")) {
     const on = col.favorites.has(b.dataset.fav);
-    b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.innerHTML = favLabel(on);
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); if (!b.classList.contains("vact")) b.innerHTML = favLabel(on);
   }
-  for (const b of document.querySelectorAll("[data-album-add]")) b.textContent = albumLabel(b.dataset.albumAdd);
+  for (const b of document.querySelectorAll("[data-album-add]")) {
+    const word = b.querySelector("[data-album-t]");
+    if (word) word.textContent = albumWord(b.dataset.albumAdd); else b.textContent = albumLabel(b.dataset.albumAdd);
+  }
 }
 
 function albumSay(html) {

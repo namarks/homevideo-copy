@@ -95,7 +95,10 @@ function renderFaceRow(el, s, data) {
   el._cast = cast;
   el._faces = data;
   const edit = state.user.can_edit;
-  const shownUnnamed = edit ? cast.unnamed.slice(0, 8) : [];
+  // On the video's own page the naming is behind one line, open for whoever helps
+  // (state.naming, from one video to the next).
+  const page = el.dataset.where === "scene" && !state.editing, folded = page && !state.naming && !nowTagOpen(s.id);
+  const shownUnnamed = edit && !folded ? cast.unnamed.slice(0, 8) : [];
   const pic = c => c.face && (c.still != null || c.face.frame_ms != null);
   const card = (c, name) => `<button type="button" class="fcast${name ? "" : " who"}${c.tagged ? " tagged" : ""}"
         ${c.face && c.still != null ? `data-face-pick="${c.still}:${c.face.id}"` : ""} ${c.face && c.still == null && c.face.frame_ms != null ? `data-face-vpick="${c.face.frame_ms}:${c.face.id}"` : ""} ${name ? `data-face-person="${esc(name)}"` : ""}
@@ -105,23 +108,25 @@ function renderFaceRow(el, s, data) {
   // While the video plays, the ones on screen are asked about beside it (nowtag.js).
   // (Its panel also says what was just saved, so it outlasts the last face named.)
   if (el.dataset.where === "scene") nowTagFor(s.id);
-  const nowOn = edit && el.dataset.where === "scene" && !state.editing && (left > 0 || nowTagOpen(s.id));
+  const nowOn = edit && page && !folded && (left > 0 || nowTagOpen(s.id));
   const hint = edit && left
     ? `${left} face${left > 1 ? "s" : ""} not named yet.`
     : (cast.people.length ? "" : (cast.stills ? "No faces found in the pictures." : ""));
   // Someone with no clear face (back to the camera, far away): add them by name.
   // (Not while Edit details is open: it has its own People box, and redrawing
   // the page would throw away what's typed there.)
-  const add = edit && !state.editing ? `<button type="button" class="fcast add" data-face-add title="Add someone who's in this video"><span class="fimg"><b>+</b></span><span class="fname">Add person</span></button>` : "";
+  const add = edit && !state.editing && !folded ? `<button type="button" class="fcast add" data-face-add title="Add someone who's in this video"><span class="fimg"><b>+</b></span><span class="fname">Add person</span></button>` : "";
   el.innerHTML = `${cast.people.length || shownUnnamed.length || add ? `<div class="fcasts">${cast.people.map(c => card(c, c.name)).join("")}${shownUnnamed.map(c => card(c, null)).join("")}${add}</div>` : ""}
       ${add ? `<form class="fadd" data-face-add-form hidden><input name="who" list="fadd-people" placeholder="Who's in it? Type a name" autocomplete="off" aria-label="Name">
         <datalist id="fadd-people">${state.vocab.names.map(p => `<option value="${esc(p)}">`).join("")}</datalist>
         <button type="submit" class="pillbtn">Add</button> <button type="button" class="link small" data-face-add-cancel>Cancel</button></form>` : ""}
       ${faceAdds.has(s.id) && !state.editing ? `<div class="muted small fadd-msg">${esc(faceAdds.get(s.id).text)} <button type="button" class="link small" data-face-add-undo>Undo</button></div>` : ""}
       ${nowOn ? nowTagHtml() : ""}
-      <div class="face-row-foot">${hint ? `<span class="muted small">${hint}</span>` : ""}
+      ${folded ? (edit && left ? `<button type="button" class="name-line" data-naming="1"><span>${left === 1 ? "1 more face has no name yet" : `${left.toLocaleString()} more faces have no name yet`}</span><b>Help</b></button>` : "")
+        : `<div class="face-row-foot">${hint ? `<span class="muted small">${hint}</span>` : ""}
         ${edit && left ? `<button type="button" class="pillbtn" data-face-queue>Name them one by one</button>` : ""}
-        <button type="button" class="link small" data-face-all>${edit ? "See or fix faces in the pictures" : "See the faces in the pictures"}</button></div>`;
+        <button type="button" class="link small" data-face-all>${edit ? "See or fix faces in the pictures" : "See the faces in the pictures"}</button>
+        ${page ? `<button type="button" class="link small" data-naming="">Hide this</button>` : ""}</div>`}`;
   // Crops: positioned with the CSSOM since the page's policy blocks inline styles.
   el.querySelectorAll("[data-face-pick]").forEach(b => {
     const [still, id] = b.dataset.facePick.split(":").map(Number);
@@ -273,6 +278,15 @@ export function onScreenTick(where, t) {
     if (where === "scene") nowTick(el, t);
   });
 }
+
+setup.push(() => {
+  document.addEventListener("click", ev => {
+    const t = ev.target.closest && ev.target.closest("[data-naming]");
+    if (!t) return;
+    state.naming = !!t.dataset.naming;
+    fillFaceRows();
+  });
+});
 
 export function openFacesFrom(row, focus) {
   const sid = row.dataset.faceRow;

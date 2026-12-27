@@ -164,6 +164,6 @@ setup.push(() => {
   $("#video").addEventListener("pause", () => saveProgress(true));
   $("#video").addEventListener("timeupdate", () => saveProgress(false));
   $("#play-on").addEventListener("change", ev => { try { localStorage.setItem("playOn", ev.target.checked ? "1" : ""); } catch (e) { /* private mode */ } });
-  try { $("#play-on").checked = localStorage.getItem("playOn") === "1"; } catch (e) { /* private mode */ }
+  try { $("#play-on").checked = localStorage.getItem("playOn") !== ""; } catch (e) { $("#play-on").checked = true; /* private mode */ }
   $("#video").addEventListener("ratechange", () => { $("#speed").value = String($("#video").playbackRate); });
 });

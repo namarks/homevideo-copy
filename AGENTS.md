@@ -481,7 +481,9 @@ leaves the change out for a login who may not see every one of those videos.
 `serve --faces faces.db` turns on face naming. Faces live with People: the
 scene page, Edit details and Help label show a cast row (the video's People
 list as shown, edits included; one round face crop per person, their largest face on a still; people with no face show an
-initial; unnamed faces follow as "Who?"), and while the video plays the people
+initial; unnamed faces follow as "Who?"; on a video's own page they, Add person and the
+row of who is on screen are behind one line, "12 more faces have no name yet", which opens
+them and keeps them open from one video to the next, `state.naming`), and while the video plays the people
 in the shot on screen (last still at or before the playhead, or a face tagged
 on a video frame within 3 s) light up. On the scene page a person opens their
 other videos; a "Who?" face, or any face while editing, opens the Faces sheet
@@ -1384,6 +1386,12 @@ faces, a picture for each decade, trips and big days, one question for editors (
 label still asks about, or a face with no name), and on a phone a tile per kind. It is built in the browser from what
 the page already holds, so it needs no route of its own. A bare address is Home; the
 library with nothing asked of it is `lib=1`, and any search or filter means the library.
+The video page is made for watching: the picture on black, then its title and day, four
+buttons (Favorite, Album, Share, More), its story, the people with a name, comments. Behind
+More are editing, naming, the whole tape, the timeline, who may see it and who changed what
+(`state.moreDetails`). "Next up" lists what `playOrder` goes on with; the first one starts by
+itself unless that is switched off there (kept in the browser, `playOn`). Share sends the
+video's address, which opens only for a login that may see it.
 What a page holds belongs to the login it was loaded for. When a session runs out the
 sign-in form covers everything that was open; the same login signing in again carries on
 where they were, and any other login starts the page over (a reload), so nothing the page

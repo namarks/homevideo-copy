@@ -222,6 +222,17 @@ async function desktop(browser) {
   check(await page.locator("#scene-next").isDisabled(), "Next is not off at the end of the list");
   await page.keyboard.press("Escape");
   await gone(page, "#scene");
+
+  step = "Next up: what plays after this one, one tap away";
+  await page.click(`main.results .card[data-open="${ids[0]}"]`);
+  await shown(page, "#next-up .nu");
+  const upNext = await page.$$eval("#next-up .nu", els => els.map(e => e.dataset.next));
+  check(upNext.join() === ids.slice(1, 1 + upNext.length).join() && upNext.length > 1, `Next up shows ${upNext}, the list goes on with ${ids.slice(1, 4)}`);
+  await page.click(`#next-up .nu[data-next="${ids[2]}"]`);
+  await at(page, new RegExp(`scene=${encodeURIComponent(ids[2])}(&|$)`), "a video in Next up does not open");
+  check(await page.getAttribute("#next-up .nu", "data-next") === ids[3], "Next up does not go on from the video that is open");
+  await page.keyboard.press("Escape");
+  await gone(page, "#scene");
   await page.selectOption("#sort", "old");
 
   step = "a video from a Home row: Next goes on through that row, not the video's tape";
@@ -267,6 +278,10 @@ async function desktop(browser) {
   }, ids);
   check(withFaces, "the demo should have a video with a face nobody has named");
   await page.goto(base + "/#scene=" + encodeURIComponent(withFaces));
+  // (The naming is behind one line: a video's page shows only who has a name.)
+  await shown(page, '#scene .name-line:has-text("no name yet")');
+  check(await page.locator("#scene .fcast.who").count() === 0, "a video's page asks about faces before anyone wants to help");
+  await page.click("#scene .name-line");
   await shown(page, "#scene .fcast.who");
   // (A test browser may lack the codec, so the player's own answers are stood in for:
   // what counts is what the page asks of it.)
@@ -2396,7 +2411,8 @@ async function videoPage(browser) {
   await shown(page, "#strip .frame");
   check(await page.evaluate(() => { const s = document.querySelector("#strip"); return s.scrollWidth <= s.clientWidth + 1; }), "the stills do not fit side by side");
   check(!(await page.locator("#scrub").isVisible()), "the timeline is not folded away");
-  await page.click("#fine summary");
+  await page.click("#scene-more");
+  await page.click("#more-panel [data-fine]");
   await shown(page, "#scrub");
   await page.waitForFunction(() => /same day/.test(document.querySelector("#around").textContent));
   // A comment, under the player: posted, then taken away.
@@ -2441,6 +2457,7 @@ async function videoPage(browser) {
   // (From a video that is open over a section too: the address is the tape's.)
   await page.evaluate(h => location.replace(h), `#view=people&scene=${encodeURIComponent(id)}`);
   await shown(page, "#people");
+  if (!await page.locator("#more-panel").isVisible()) await page.click("#scene-more");
   await page.click("[data-tape]");
   await shown(page, "#tape-list .tape-row[aria-current]");
   await at(page, new RegExp("^#tape=" + id.split(":")[0]), "opened over a section, the tape is not in the address");
