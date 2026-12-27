@@ -885,6 +885,16 @@ async function desktop(browser) {
   await page.waitForFunction(() => !document.querySelector(".fly"));
   await kind(page, "Videos");
   check(await page.inputValue("#sort") === "old", "videos should open from the beginning");
+  // (From Next up too, though its row is drawn afresh as the next video opens.)
+  await page.click("main.results .card[data-open]");
+  await shown(page, "#nu-list [data-next]");
+  await page.waitForFunction(() => { const i = document.querySelector("#nu-list [data-next] img"); return i && i.naturalWidth && !document.querySelector(".fly"); });
+  flew = flies();
+  await page.click("#nu-list [data-next]");
+  check(await flew, "a video does not grow from Next up");
+  await page.click("#scene-close");
+  await gone(page, "#scene");
+  await kind(page, "Videos");
   await shown(page, "#rail [data-jump]");
   const last = page.locator("#rail [data-jump]").last();
   const to = await last.getAttribute("data-jump");
