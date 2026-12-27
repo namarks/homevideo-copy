@@ -959,6 +959,13 @@ button.nb { width: 100%; text-align: left; font: inherit; cursor: pointer; }
 .ptab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .ptab.on em { color: #fff; opacity: .85; }
 .phint { margin: 6px auto 12px; }
+/* The family album: the closest large, then each side of the family. */
+.pgroup { margin-top: 18px; }
+.pgroup h2 { margin: 0 0 10px; font-size: var(--t-xl); letter-spacing: -.01em; }
+.pgrid.large { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 18px 14px; }
+.pgrid.large .pimg { width: 136px; height: 136px; }
+.pgrid.large .pname { font-size: var(--t-l); max-width: 156px; }
+.pnoname { display: block; margin-top: 28px; }
 .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
 .pcard { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0;
   padding: 6px 2px; border-radius: var(--radius); color: inherit; text-align: center; }
@@ -1102,6 +1109,29 @@ button.nb { width: 100%; text-align: left; font: inherit; cursor: pointer; }
 .tree-lines { position: absolute; left: 0; top: 0; overflow: visible; }
 .tree-lines line { stroke: var(--muted); stroke-width: 1.6; }
 .tree-lines line.dash { stroke-dasharray: 5 4; }
+/* One person at a time (a phone): parents over them, the rest of the close family under. */
+#tree-whole { display: none; }
+@media (max-width: 640px) { #tree-whole { display: inline-block; } }
+.one-at-a-time .tree-view { overflow-y: auto; touch-action: pan-y; cursor: auto; background-image: none; }
+.one-at-a-time .tree-canvas { position: static; }
+.one-at-a-time :is(.tree-zoom, .tree-mode, #tree-recenter, .tree-on, .tree-mini) { display: none; }
+.one { padding: 10px 14px 28px; }
+.one.fresh-one { animation: arrive .22s ease-out; }
+.one-row h3 { margin: 14px 0 8px; text-align: center; font-size: var(--t-s); font-weight: 600; color: var(--muted); }
+.one-row > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.one-card { width: 108px; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 10px 4px; text-align: center;
+  color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; font-size: var(--t-m); overflow-wrap: anywhere; }
+.one-card .pimg { width: 66px; height: 66px; margin-bottom: 2px; }
+.one-card .muted { font-size: var(--t-s); }
+.one-add { background: none; border-style: dashed; color: var(--accent); }
+.one-add .pimg { background: var(--accent-soft); border: 0; }
+.one-add .pimg b { color: var(--accent); }
+.one-who { position: relative; display: grid; justify-items: center; gap: 4px; margin: 26px 0 8px; text-align: center; }
+.one-row[data-one=parent] + .one-who::before { content: ""; position: absolute; top: -20px; left: 50%; height: 16px; border-left: 2px solid var(--line); }
+.one-who .pimg { width: 132px; height: 132px; border: 3px solid var(--accent); }
+.one-who h2 { margin: 6px 0 0; font-size: var(--t-2); letter-spacing: -.02em; line-height: 1.1; }
+.one-who p { margin: 0 0 6px; }
+.one-who .tpop-btns { justify-content: center; }
 .tcard { position: absolute; width: 172px; height: 66px; display: grid; grid-template-columns: 50px 1fr;
   grid-template-rows: auto auto; align-content: center; column-gap: 8px; padding: 6px 8px; text-align: left;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }

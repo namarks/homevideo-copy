@@ -182,7 +182,7 @@ async function undoChange(c) {
   // Everything the change had reached is fresh again: the videos, People, the tree.
   replaceOthers([...(res.scenes || []), ...(res.scene ? [res.scene] : []), ...(res.others || [])]);
   if (res.items_changed) loadItems();
-  pp.dirty = true; pp.list = null; tr.data = null;
+  pp.dirty = true; pp.list = null; tr.data = null; pp.grouped = false;
   $("#changes-msg").textContent = "Undone.";
   const keep = ch.list.length;
   await loadChanges(false);

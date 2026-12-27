@@ -12,7 +12,7 @@ import { renderHome } from "./home.js";
 import { showItem, syncAddress } from "./address.js";
 import { MONTH_NAMES } from "./help.js";
 import { closeSheet, openSheet } from "./account.js";
-import { openTree } from "./tree.js";
+import { familyAlbum, openTree, tr, treeForPeople } from "./tree.js";
 import { closeFilters } from "./filters.js";
 import { personChaptersHtml, personVisControl, personVisMark, photoFace } from "./photos.js";
 
@@ -79,11 +79,13 @@ export const initial = name => esc((name || "?").trim().charAt(0).toUpperCase())
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // ``pid``: the person's id, when the address that asks for them carries one.
-export async function openPeople(who, pid = null) {
+/** People: everyone (``tab``: or the faces nobody has named yet), or one person's page. */
+export async function openPeople(who, pid = null, tab = "named") {
   const session = ++pp.session;
   openSheet("#people");
   $("#people-msg").textContent = "";
-  pp.who = pp.want = null; pp.tab = pp.tab || "named";
+  pp.who = pp.want = null;
+  if (!who) { pp.tab = tab; pp.q = ""; }
   // Something on screen at once: the sheet may still hold someone else.
   $("#people-body").innerHTML = `<p class="muted ploading">${who && who.name ? `Loading ${esc(who.name)}…` : "Loading people…"}</p>`;
   if (who) {
@@ -92,7 +94,7 @@ export async function openPeople(who, pid = null) {
     if (!pp.list) (pp.listing || loadPeople(true)).then(fillPeopleNames);
     return openPerson(who, false, false, pid);  // (awaited by an address that also names one of their photos)
   }
-  await loadPeople();
+  await Promise.all([loadPeople(), loadGroups()]);
   // A person asked for meanwhile, or People closed: the list must not cover that.
   if (session !== pp.session) return;
   renderPeople();
@@ -140,6 +142,13 @@ export function loadPeople(quiet = false) {
   return p;
 }
 
+// Who is whose (the family tree), which the page puts everyone in order by. Read again
+// after a change here, and each time People is opened.
+function loadGroups() {
+  const p = pp.grouping = treeForPeople().finally(() => { if (pp.grouping === p) { pp.grouping = null; pp.grouped = true; } });
+  return p;
+}
+
 /** The People list as it is now, where there is none yet or only the one the browser
  * kept: Home and the name suggestions of an open page follow. */
 export function renewPeople() {
@@ -180,8 +189,9 @@ function nextGroup(after) {
 
 export function renderPeople() {
   const L = pp.list;
-  $("#people-back").hidden = true;
-  $("#people-title").textContent = "People";
+  $("#people-back").hidden = pp.tab === "named";
+  $("#people-back").textContent = "\u2039 Everyone";
+  $("#people-title").textContent = pp.tab === "named" ? "People" : "Faces with no name yet";
   if (!L) {
     // Still on its way (a person was opened first): show it when it comes.
     $("#people-body").innerHTML = `<p class="muted ploading">Loading people…</p>`;
@@ -191,19 +201,22 @@ export function renderPeople() {
     });
     return;
   }
+  if (pp.tab === "named" && !pp.grouped) {  // (who is whose is still to come, or has changed)
+    const session = pp.session;
+    (pp.grouping || loadGroups()).then(() => { if (session === pp.session && !pp.who && pp.list) renderPeople(); });
+    if (!tr.data) { $("#people-body").innerHTML = `<p class="muted ploading">Loading people…</p>`; return; }
+  }
   const q = pp.q.trim().toLowerCase();
-  if (q) pp.tab = "named";
   // Small and blurry groups (the face scan's side-on, brief or body-only ones)
   // wait behind a button, so the list starts with the faces worth naming.
   const clear = L.unknown.filter(g => !g.small), nSmall = L.unknown.length - clear.length;
-  const tabs = [["named", "Named", L.named.length], ["unknown", "Not named yet", pp.showSmall ? L.unknown.length : clear.length]];
+  const tabs = [["unknown", "Not named yet", pp.showSmall ? L.unknown.length : clear.length]];
   if (L.loose && state.user.can_edit) tabs.push(["loose", "Faces in no group", L.loose]);
   const asideList = L.aside || [];
   if (state.user.can_edit && (asideList.length || pp.tab === "aside")) tabs.push(["aside", "Not family", asideList.length]);
   let items = [], hint = "";
   if (pp.tab === "named") {
     items = L.named.filter(p => peopleMatch(p.name, q) || (p.aka || []).some(a => peopleMatch(a, q)));
-    hint = "Everyone named on the videos or photos, in documents, or in a family tree. Open someone to see their videos and photos.";
   } else if (pp.tab === "unknown") {
     items = pp.showSmall ? L.unknown : clear;
     hint = state.user.can_edit
@@ -213,35 +226,48 @@ export function renderPeople() {
     items = asideList;
     hint = "People someone said aren't family (classmates, passers-by), newest first. Nobody is asked about them any more. Open one to bring it back.";
   }
-  const card = p => p.group != null
-    ? `<button type="button" class="pcard who" data-p-group="${p.group}">
-          <span class="pimg"${cropAttr(p.cover)}>${p.cover ? "" : "<b>?</b>"}</span>
-          <span class="pname">${pp.tab === "aside" ? "Not family" : "Who?"}</span><span class="pmeta">${groupMeta(p)}</span></button>`
-    : `<button type="button" class="pcard" data-p-name="${esc(p.name)}">
-          <span class="pimg"${cropAttr(p.cover)}>${p.cover ? "" : `<b>${initial(p.name)}</b>`}</span>
-          <span class="pname">${esc(p.name)}${personVisMark(p.visibility)}</span><span class="pmeta">${[bornMark(p), p.videos || !p.photos ? plural(p.videos, "video") : "", p.photos ? plural(p.photos, "photo") : "",
-            p.faces && !p.videos && !p.photos ? plural(p.faces, "face") : ""].filter(Boolean).join(" · ")}</span></button>`;
-  const shown = items.slice(0, pp.limit);
-  $("#people-body").innerHTML = `
-      <div class="people-tools">
+  const face = (p, none) => `<span class="pimg"${cropAttr(p.cover)}>${p.cover ? "" : `<b>${none}</b>`}</span>`;
+  // Someone with a name: their face, and what they are to whoever is looking.
+  const person = (p, says) => `<button type="button" class="pcard" data-p-name="${esc(p.name)}">${face(p, initial(p.name))}
+          <span class="pname">${esc(p.name)}${personVisMark(p.visibility)}</span><span class="pmeta">${esc([says, bornMark(p)].filter(Boolean).join(" · "))}</span></button>`;
+  const group = p => `<button type="button" class="pcard who" data-p-group="${p.group}">${face(p, "?")}
+          <span class="pname">${pp.tab === "aside" ? "Not family" : "Who?"}</span><span class="pmeta">${groupMeta(p)}</span></button>`;
+  const more = n => n > 0 ? `<button type="button" class="pillbtn big pmore" data-p-more>Show more</button>` : "";
+  const none = `<p class="muted">${q ? `Nobody called “${esc(pp.q)}”.` : "Nobody here yet."}</p>`;
+  const edit = state.user.can_edit;
+  let html;
+  if (pp.tab === "named") {
+    // As in a family album: the closest first and large, then each side of the family.
+    const groups = familyAlbum(items);
+    const grid = (g, n) => `<div class="pgrid${g.big && !q ? " large" : ""}">${g.people.slice(0, n).map(x => person(x.p, x.says)).join("")}</div>`;
+    // (Once somebody is looked for, only who fits: one row, no headings.)
+    const found = groups.flatMap(g => g.people);
+    html = `<div class="people-tools">
         <input id="people-q" type="search" placeholder="Find a person" value="${esc(pp.q)}" autocomplete="off" aria-label="Find a person">
-        <div class="ptabs" role="tablist">${tabs.map(([k, label, n]) =>
-          `<button type="button" role="tab" class="ptab${pp.tab === k ? " on" : ""}" aria-selected="${pp.tab === k}" data-p-tab="${k}">${label} <em>${n}</em></button>`).join("")}</div>
-        ${pp.tab === "named" && state.user.can_edit ? `<details class="padd"${pp.adding ? " open" : ""}><summary>Add a person</summary>
-          <p class="muted small">For someone who is not on the list yet, also when a relative already has the same name: each is a person of their own, told apart by birth year.</p>
+        <button type="button" class="pillbtn big" data-p-tree-all>Family tree</button>
+        ${edit ? `<details class="padd"${pp.adding ? " open" : ""}><summary>Add a person</summary>
+          <p class="muted small">Family is easiest to add on the family tree: tap a relative, then Add. This is for anyone else, also when someone already has the same name.</p>
           <span class="pmove"><input id="p-new-name" placeholder="Name" autocomplete="off" aria-label="Name" maxlength="80">
           <input id="p-new-born" placeholder="Born (a year is enough)" autocomplete="off" aria-label="Born" inputmode="numeric">
           <button type="button" class="pillbtn big" data-p-new>Add</button></span><p class="muted small" id="p-new-note"></p></details>` : ""}
       </div>
+      ${!items.length ? none : q ? grid({ people: found }, pp.limit) + more(found.length - pp.limit)
+        : groups.map(g => `<section class="pgroup" data-group="${esc(g.key)}">${groups.length > 1 ? `<h2>${esc(g.title)}</h2>` : ""}${grid(g, g.key === "other" ? pp.limit : Infinity)}${
+          g.key === "other" ? more(g.people.length - pp.limit) : ""}</section>`).join("")}
+      ${edit && !q && clear.length ? `<button type="button" class="pillbtn big pnoname" data-p-tab="unknown">Some faces have no name yet. Do you know them?</button>` : ""}`;
+  } else {
+    const shown = items.slice(0, pp.limit);
+    html = `<div class="people-tools"><div class="ptabs" role="tablist">${tabs.map(([k, label, n]) =>
+          `<button type="button" role="tab" class="ptab${pp.tab === k ? " on" : ""}" aria-selected="${pp.tab === k}" data-p-tab="${k}">${label} <em>${n}</em></button>`).join("")}</div></div>
       ${pp.tab === "loose"
         ? `<div class="pempty"><p>${plural(L.loose, "face")} on the videos aren't in any look-alike group (often small, blurry or side-on).</p>
            <button type="button" class="primary" data-p-loose>Look through them, clearest first</button></div>`
         : `<p class="muted small phint">${hint}${pp.tab === "unknown" && nSmall
             ? ` <button type="button" class="link" data-p-small>${pp.showSmall ? "Hide the small and blurry ones"
               : `Also show ${nSmall.toLocaleString()} small and blurry ones`}</button>` : ""}</p>
-           ${shown.length ? `<div class="pgrid">${shown.map(card).join("")}</div>`
-             : `<p class="muted">${q ? `Nobody called “${esc(pp.q)}”.` : "Nobody here yet."}</p>`}
-           ${items.length > shown.length ? `<button type="button" class="pillbtn big pmore" data-p-more>Show more (${items.length - shown.length})</button>` : ""}`}`;
+           ${shown.length ? `<div class="pgrid">${shown.map(group).join("")}</div>` : none}${more(items.length - shown.length)}`}`;
+  }
+  $("#people-body").innerHTML = html;
   lazyCrops($("#people-body"));
 }
 
@@ -331,6 +357,7 @@ export function renderPerson() {
   const d = pp.data, who = pp.who, edit = state.user.can_edit;
   const named = who.name != null, title = named ? d.name : who.loose ? "Faces in no group" : "Who is this?";
   $("#people-back").hidden = false;
+  $("#people-back").textContent = named ? "\u2039 Everyone" : "\u2039 Faces with no name";
   $("#people-title").textContent = title;
   const cover = d.faces.find(f => f.still != null) || d.faces.find(f => f.frame_ms != null)
     || d.faces.find(f => f.crop);
@@ -851,7 +878,7 @@ async function peopleChange(path, body, done) {
   catch (e) { $("#people-msg").textContent = e.message; return false; }  // (nothing changed)
   replaceOthers(res.others);
   if (res.items_changed) loadItems();  // a rename reached documents: their names too
-  pp.dirty = true;
+  pp.dirty = true; pp.grouped = false;
   await loadPeople();
   if (session !== pp.session) return;
   const before = pp.who;
@@ -876,6 +903,9 @@ setup.push(() => {
   });
   $("#people-close").addEventListener("click", closePeople);
   $("#people-back").addEventListener("click", () => {
+    // One of the faces with no name goes back to those; anyone else, and those, to everyone.
+    const on = pp.who || pp.want;
+    pp.tab = !on || on.name != null ? "named" : pp.tab === "named" ? "unknown" : pp.tab;
     pp.session++; pp.who = pp.want = null; closeLook(); $("#people-msg").textContent = ""; renderPeople(); syncAddress();
   });
 
@@ -922,7 +952,8 @@ setup.push(() => {
     const t = ev.target.closest("button");
     if (!t) return;
     const d = pp.data, ds = t.dataset;
-    if (ds.pTab) { pp.tab = ds.pTab; pp.limit = 120; if (pp.tab !== "named") pp.q = ""; renderPeople(); return; }
+    if (ds.pTab) { pp.tab = ds.pTab; pp.limit = 120; pp.q = ""; $("#people-body").scrollTop = 0; renderPeople(); return; }
+    if (ds.pTreeAll !== undefined) { openTree(); return; }
     if (ds.pMore !== undefined) { pp.limit += 240; renderPeople(); return; }
     if (ds.pSmall !== undefined) { pp.showSmall = !pp.showSmall; renderPeople(); return; }
     if (ds.pNew !== undefined) {

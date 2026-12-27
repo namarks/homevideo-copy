@@ -491,11 +491,11 @@ const spouseWord = (fam, sex) =>
 // current couples before ended ones
 const partnersByCurrent = (kin, id) => [...(kin.part.get(id) || [])].sort((x, y) => unionOf(id, x).ended - unionOf(id, y).ended);
 
-function relationTo(focus, id) {
+function relationTo(focus, id, you = false) {
   if (focus == null || focus === id) return "";
   const people = new Map(tr.data.people.map(p => [p.id, p])), kin = treeKin();
   const P = people.get(id) || {}, F = people.get(focus) || {}, sex = P.sex;
-  const own = name => `${(name || "Someone").split(/\s+/)[0]}'s`;
+  const own = name => (you && name === F.name ? "your" : `${(name || "Someone").split(/\s+/)[0]}'s`);
   const w = (m, f, n) => ({ M: m, F: f }[sex] || n);
   if ((kin.part.get(focus) || new Set()).has(id)) {
     const u = unionOf(focus, id);
@@ -524,6 +524,80 @@ function relationTo(focus, id) {
     return `${own((people.get(q) || {}).name)} ${bloodWord(r.a, r.b, sex, r.half, r.how)}`;
   }
   return "";
+}
+
+/** What someone is to whoever is signed in, as a sentence begins: "Your grandmother". */
+function kinSays(id) {
+  const d = tr.data;
+  if (!d || d.me == null || !treePerson(d.me)) return "";
+  const said = d.me === id ? "you" : relationTo(d.me, id, true);
+  return said && said[0].toUpperCase() + said.slice(1);
+}
+
+/** The People page, as a family album: [{title, big, people: [{p, says}]}]. ``named``:
+ * the People list. First the ones closest to whoever is signed in, then their parents'
+ * sides of the family, a partner's family, and everyone who is no relative. Whom the
+ * tree doesn't say is simply among the others. */
+export function familyAlbum(named) {
+  const d = tr.data, groups = new Map();
+  const put = (key, title, p, id, near) => {
+    if (!groups.has(key)) groups.set(key, { key, title, big: key === "close", people: [] });
+    groups.get(key).people.push({ p, near, says: id == null ? "" : kinSays(id) });
+  };
+  const inTree = new Map(), called = new Map();
+  for (const q of (d && d.people) || []) { inTree.set(q.id, q); if (q.name) called.set(q.name, q); }
+  const me = d && inTree.has(d.me) ? d.me : null;
+  const kin = d && treeKin(), partners = me == null ? [] : partnersByCurrent(kin, me);
+  const first = id => ((inTree.get(id) || {}).name || "Someone").split(/\s+/)[0];
+  const mine = me == null ? new Set() : new Set((treeGroups(d.people, d.families, me).find(g => g.mine) || { ids: [] }).ids);
+  const parents = me == null ? [] : [...(kin.up.get(me) || [])].filter(id => inTree.has(id));
+  // By blood, or married to someone who is: how near, and through whom.
+  const through = (from, id) => bloodOf(from, id)
+    || partnersByCurrent(kin, id).map(q => bloodOf(from, q)).find(Boolean);
+  const place = (p, q) => {
+    if (!q) return put("other", "Friends and others", p, null, 9);
+    if (q.kind === "pet") return put("pets", "Pets", p, null, 9);
+    if (me == null) return put("tree", "Family", p, null, 0);
+    if (q.id === me) return put("close", "Closest to you", p, q.id, 0);
+    const wed = partners.indexOf(q.id);
+    if (wed >= 0 && !unionOf(me, q.id).ended) return put("close", "Closest to you", p, q.id, 1 + wed / 10);
+    const own = bloodOf(me, q.id), b = own || through(me, q.id);
+    if (b) {
+      const late = own ? 0 : 0.5, far = b.a + b.b + late;
+      if (b.b === 0 && b.a === 1) return put("close", "Closest to you", p, q.id, 2 + late);
+      if (b.a === 0) return put("close", "Closest to you", p, q.id, 3 + b.b + late);
+      if (b.a === 1 && b.b === 1 && own) return put("close", "Closest to you", p, q.id, 6);
+      if (b.a === 2 && b.b === 0) return put("close", "Closest to you", p, q.id, 7 + late);
+      if (b.a === 1) return put("sibs", "Your brothers' and sisters' families", p, q.id, far);
+      // Further out: by which of your parents they are family through.
+      const via = parents.map(x => [x, through(x, q.id)]).filter(([, r]) => r)
+        .sort(([, r], [, t]) => r.a + r.b - t.a - t.b)[0];
+      if (via) {
+        const sex = (inTree.get(via[0]) || {}).sex, alone = parents.filter(x => inTree.get(x).sex === sex).length === 1;
+        const title = alone && sex === "F" ? "Your mother's side" : alone && sex === "M" ? "Your father's side" : `${first(via[0])}'s side of the family`;
+        return put(`side:${via[0]}`, title, p, q.id, far);
+      }
+      return put("more", "More of the family", p, q.id, far);
+    }
+    const by = partners.find(x => through(x, q.id));
+    if (by != null) { const r = through(by, q.id); return put(`by:${by}`, `${first(by)}'s family`, p, q.id, r.a + r.b); }
+    return mine.has(q.id) ? put("more", "More of the family", p, q.id, 20) : put("other", "Friends and others", p, null, 9);
+  };
+  for (const p of named) place(p, (p.id != null && inTree.get(p.id)) || called.get(p.name));
+  const rank = g => ["close", "tree", "sibs"].includes(g.key) ? 0 : g.key.startsWith("side:") ? 1 : g.key.startsWith("by:") ? 2
+    : { more: 3, pets: 4 }[g.key] || 5;
+  const seen = p => (p.videos || 0) + (p.photos || 0);
+  // (In the closest group by nearness; further out whoever has a picture comes first.)
+  for (const g of groups.values()) g.people.sort((x, y) => (g.big ? 0 : !!y.p.cover - !!x.p.cover) || x.near - y.near || seen(y.p) - seen(x.p));
+  return [...groups.values()].sort((x, y) => rank(x) - rank(y) || y.big - x.big || y.people.length - x.people.length);
+}
+
+/** The tree as it is now, for the People page's groups (null where there is none). */
+export async function treeForPeople() {
+  let d = null;
+  try { d = await api("/api/family"); } catch (e) { /* (no groups then) */ }
+  if (d) { tr.data = d; if (!$("#tree").hidden && !$("#tree-pop").hidden) tr.redrawLater = true; }
+  return d;
 }
 
 // Age in whole years from two partial dates ("1960-02-09", "1930").
@@ -735,6 +809,53 @@ function treeSlotsHtml(id) {
     `<button type="button" class="tslot" data-t-slot="${rel}" data-x="${x0 + i * (w + gap)}" data-y="${p.y + TH + 8}" title="Add ${label.toLowerCase()} of this person">+ ${label}</button>`).join("");
 }
 
+// ---- one person at a time: the tree on a phone ----------------------------------------
+// A wide drawing on a narrow screen is mostly dragging. So a phone shows one person,
+// large, with their parents over them and their partner, children, brothers and sisters
+// under them; a tap goes to any of these. "Whole tree" is one tap away.
+
+const narrow = matchMedia("(max-width: 640px)");
+const oneAtATime = () => narrow.matches && !tr.whole;
+
+function oneHtml(id) {
+  const p = treePerson(id), edit = state.user.can_edit;
+  const near = treeLinks(tr.data.families, id).map(l => ({ l, q: treePerson(l.id) })).filter(x => x.q);
+  const face = q => `<span class="pimg"${cropAttr(q.cover)}>${q.cover ? "" : `<b>${initial(q.name)}</b>`}</span>`;
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  const card = ({ l, q }) => {
+    const u = l.rel === "partner" ? unionOf(id, q.id) : null;
+    return `<button type="button" class="one-card" data-t-focus="${q.id}">${face(q)}<b>${esc(q.name || "Someone")}</b>
+      <span class="muted">${esc([cap(`${u ? u.pre : ""}${linkWord(l, q)}`), yearOf(q.born)].filter(Boolean).join(" · "))}</span></button>`;
+  };
+  const row = (rel, title, add, room = true) => {
+    const list = near.filter(x => x.l.rel === rel);
+    if (rel !== "parent") list.sort((x, y) => (x.q.born || "9999").localeCompare(y.q.born || "9999"));
+    const more = edit && room ? `<button type="button" class="one-card one-add" data-t-slot="${rel}"><span class="pimg"><b>+</b></span><b>${add}</b></button>` : "";
+    return list.length || more ? `<section class="one-row" data-one="${rel}"><h3>${title}</h3><div>${list.map(card).join("")}${more}</div></section>` : "";
+  };
+  const says = kinSays(id), born = [lifeYears(p), bornAs(p)].filter(Boolean).join(" · ");
+  return `<div class="one">${row("parent", "Parents", "Add a parent", near.filter(x => x.l.rel === "parent").length < 2)}
+    <div class="one-who">${face(p)}<h2>${esc(p.name || "Someone")}</h2>
+      <p class="muted">${esc([says, born].filter(Boolean).join(" · "))}</p>
+      <span class="tpop-btns"><button type="button" class="pillbtn big" data-one-open>Pictures and videos</button>
+        ${edit ? `<button type="button" class="pillbtn big" data-t-id="${id}">Change</button>` : ""}</span></div>
+    ${row("partner", "Partner", "Add a partner")}${row("child", "Children", "Add a child")}${row("sibling", "Brothers and sisters", "Add a brother or sister")}</div>`;
+}
+
+function renderOne() {
+  const canvas = $("#tree-canvas"), p = treePerson(tr.focus);
+  tr.w = 0; tr.pos = {}; tr.hidden = {};  // (nothing to drag or zoom)
+  tr.sel = tr.focus;
+  $("#tree-on").textContent = "";
+  renderTreeWhich();
+  canvas.style.transform = "";
+  canvas.innerHTML = oneHtml(p.id);
+  canvas.querySelectorAll("[data-crop]").forEach(applyCrop);
+  $("#tree-names").innerHTML = tr.data.people.filter(q => q.name).map(q => `<option value="${esc(q.name)}">`).join("");
+  if (tr.one !== p.id) { $("#tree-view").scrollTop = 0; canvas.firstElementChild.classList.add("fresh-one"); }
+  tr.one = p.id;
+}
+
 function renderTree(keepView) {
   const d = tr.data, canvas = $("#tree-canvas");
   tr.redrawLater = false;  // this is the redraw
@@ -743,9 +864,13 @@ function renderTree(keepView) {
   renderTreeSide();
   if (!d.people.length) {
     canvas.innerHTML = treeStartHtml(); tr.w = 0;
-    canvas.style.transform = ""; return;
+    canvas.style.transform = ""; $("#tree").classList.remove("one-at-a-time"); return;
   }
   if (tr.focus == null || !d.people.some(p => p.id === tr.focus)) tr.focus = defaultFocus();
+  const one = oneAtATime();
+  $("#tree").classList.toggle("one-at-a-time", one);
+  $("#tree-whole").textContent = one ? "Whole tree" : "One at a time";
+  if (one) return renderOne();
   const lay = layoutFamily(d, tr.focus, tr.mode === "all" ? { up: Infinity, down: Infinity, side: Infinity } : undefined);
   tr.pos = lay.pos; tr.hidden = lay.hidden; tr.focus = lay.focus;
   const pos = tr.pos;
@@ -977,7 +1102,41 @@ function closeTreePop() {
   }
 }
 
+// "+ Parent" and its like: who, and what they are, on one small form. A word like "wife"
+// says two things at once (she, and married), so nobody is asked for either.
+const ADD_WORDS = {
+  parent: [["", "parent"], ["F", "mother"], ["M", "father"]],
+  child: [["", "child"], ["F", "daughter"], ["M", "son"]],
+  sibling: [["", "brother or sister"], ["F", "sister"], ["M", "brother"]],
+  partner: [["", "partner"], ["F:married", "wife"], ["M:married", "husband"], ["F:divorced", "ex-wife"], ["M:divorced", "ex-husband"]],
+};
+
+function addPopFor(id, rel) {
+  const p = treePerson(id), pop = $("#tree-pop");
+  if (!p) return;
+  const partners = treeLinks(tr.data.families, id).filter(l => l.rel === "partner").map(l => treePerson(l.id)).filter(q => q && q.name);
+  const title = { parent: "a parent", child: "a child", partner: "a partner", sibling: "a brother or sister" }[rel];
+  pop.innerHTML = `<div class="tpop-head"><b>Add ${title} of ${esc(p.name)}</b>
+        <button type="button" class="icon small" data-t-close aria-label="Close">&times;</button></div>
+      <div class="pform tpop-add">
+        <input type="hidden" id="t-rel" value="${rel}">
+        <label>Their name ${pickHtml("t-name", "First and last name")}</label>
+        <label>${esc(p.name)}'s <select id="t-word">${options(ADD_WORDS[rel], "")}</select></label>
+        ${rel === "child" && partners.length ? `<label class="t-with">Other parent <select id="t-with">${partners.map(q =>
+          `<option value="${esc(q.name)}">${esc(q.name)}</option>`).join("")}<option value="">someone else, or not known</option></select></label>` : ""}
+        <label>Born, if you know <input id="t-new-born" placeholder="A year is enough" autocomplete="off" inputmode="numeric"></label>
+        ${["parent", "child"].includes(rel) ? `<label class="t-how">By birth, or not <select id="t-how"><option value="">by birth, or not said</option>
+          <option value="adopted">adopted</option><option value="step">step</option><option value="foster">foster</option></select></label>` : ""}
+        <button type="button" class="primary" data-t-add>Add</button>
+        <p class="muted small tpop-note" id="t-add-note">Everyone sees it on the tree at once. Undo takes it back.</p></div>`;
+  pop.querySelector("#t-name").dataset.not = p.name;
+  pop.hidden = false;
+  pop.dataset.id = id;
+  $("#t-name").focus();
+}
+
 function treePopFor(id, rel) {
+  if (ADD_WORDS[rel]) return addPopFor(id, rel);
   const p = tr.data.people.find(q => q.id === id), pop = $("#tree-pop");
   if (!p) return;
   const admin = state.user.can_edit;  // any editor builds the tree
@@ -1196,7 +1355,7 @@ const tpoints = new Map();
 let tdrag = null;
 setup.push(() => {
   tview.addEventListener("pointerdown", ev => {
-    if (ev.target.closest(".tree-empty")) return;
+    if (ev.target.closest(".tree-empty") || !tr.w) return;
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
     // no text selection or picture dragging when a drag starts on a name
     if (ev.pointerType === "mouse") ev.preventDefault();
@@ -1319,6 +1478,8 @@ setup.push(() => {
   $("#tree-out").addEventListener("click", () => zoomTree(0.8, null, null, true));
   $("#tree-fit").addEventListener("click", () => fitTree(true));
   $("#tree-recenter").addEventListener("click", () => viewFocus(true));
+  $("#tree-whole").addEventListener("click", () => { tr.whole = !tr.whole; tr.sel = null; tr.one = null; closeTreePop(); renderTree(); });
+  narrow.addEventListener("change", () => { if (!$("#tree").hidden && tr.data) { tr.one = null; renderTree(); } });
   $("#tree-me").addEventListener("click", () => focusTree(defaultFocus()));
   $("#tree-which").addEventListener("change", ev => {
     const g = (tr.groups || [])[+ev.target.value];
@@ -1375,7 +1536,11 @@ setup.push(() => {
       input.value = ds.tPick; hidePicks();
       return;
     }
-    if (ds.tId) {
+    if (ds.oneOpen !== undefined) {
+      const p = treePerson(tr.focus);
+      closeSheet("#tree");
+      openPeople({ name: p.name }, p.id);
+    } else if (ds.tId) {
       if (tdrag && tdrag.moved > 4) return;  // the end of a drag, not a tap
       tr.sel = +ds.tId;
       renderTree(true);
@@ -1463,8 +1628,14 @@ setup.push(() => {
       const body = { name: p.name, action: rel, other };
       if (["parent", "child"].includes(rel)) body.child_kind = $("#t-how").value;
       if (rel === "child" && $("#t-with") && $("#t-with").value) body.with = $("#t-with").value;
-      const words = { parent: "a parent", child: "a child", partner: "a partner", sibling: "a brother or sister" }[rel];
-      await treeChange(body, `Added ${other} as ${words} of ${p.name}`);
+      let words = { parent: "a parent", child: "a child", partner: "a partner", sibling: "a brother or sister" }[rel];
+      if ($("#t-word")) {
+        const born = partialDate($("#t-new-born").value), [sex, kind] = $("#t-word").value.split(":");
+        if (!born) { $("#t-add-note").textContent = "A date is a year, a month and year, or a day: 1967, May 1967, 5/17/1967."; $("#t-new-born").focus(); return; }
+        body.about = { sex, kind: kind || "", born: born.date, born_approx: born.about };
+        if (sex) words = ADD_WORDS[rel].find(([v]) => v === $("#t-word").value)[1];
+      }
+      await treeChange(body, /^a /.test(words) ? `Added ${other} as ${words} of ${p.name}` : `Added ${other} as ${p.name}'s ${words}`);
     } else if (ds.tStart !== undefined) {
       const a = $("#t-start-a").value.trim(), b = $("#t-start-b").value.trim(), rel = $("#t-start-rel").value;
       if (!a || !b) return;

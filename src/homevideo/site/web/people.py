@@ -203,7 +203,8 @@ class PeopleEdits:
                     with_id = pid_of(data["with"]) if data.get("with") else None
                     batch = self.app.faces.link(kind, me, pid_of(data.get("other")), who,
                                                 child_kind=str(data.get("child_kind") or ""),
-                                                with_id=with_id)
+                                                with_id=with_id, about=data.get("about")
+                                                if isinstance(data.get("about"), dict) else None)
                 elif kind == "change":
                     # Two people who are linked already, but not like that.
                     other = pid_of(data.get("other"), create=False)
