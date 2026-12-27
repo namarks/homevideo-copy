@@ -2699,6 +2699,24 @@ async function firstVisit(browser) {
   await at(page, /view=who-am-i/, "Which one is you has no address");
   await page.goBack();
   await gone(page, "#whoami");
+  // Skipped: what they said before is taken back at once.
+  const again = async text => {
+    await page.click("#tabbar [data-go=me-btn]");
+    await page.click("#account-open");
+    await shown(page, `#account-who-is:has-text("${text}")`);
+    await page.click("#account-who-change");
+    await shown(page, "#whoami [data-who-am]");
+  };
+  await again("you are Nell Example");
+  await Promise.all([page.waitForResponse(r => r.url().includes("/api/family")), page.click("#whoami-skip")]);
+  await gone(page, "#whoami");
+  await again("Say who you are");
+  // Signed out meanwhile: nothing of the family stays over the sign-in form.
+  await context.clearCookies();
+  await page.click("#whoami-skip");
+  await shown(page, "#login-form [name=username]");
+  await gone(page, "#whoami");
+  check(!await page.locator("#whoami [data-who-am]").count(), "the family's names stay behind the sign-in form");
   await context.close();
 }
 

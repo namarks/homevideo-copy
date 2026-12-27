@@ -67,8 +67,7 @@ async function say(id) {
   catch (e) { $("#whoami-msg").textContent = e.message; return; }
   $("#whoami").hidden = true;
   syncAddress();
-  if (id == null) return;
-  await treeForPeople();
+  await treeForPeople();  // (also after "Skip this": who they were said to be is taken back)
   if (state.home) renderHome();
   if (!$("#people").hidden && !pp.who && !pp.want && pp.list) renderPeople();  // (its groups and words go by who one is)
 }
