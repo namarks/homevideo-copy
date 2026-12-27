@@ -255,7 +255,8 @@ class Videos:
                 "recuts": self.visible_recuts(recuts)} | (
                     {"sharing": self.sharing()} if acc and acc.admin else {}) | (
                     {"circle": self.circle()} if acc and (acc.admin or adds or self.owns_any()) else {}) | (
-                    {"adding": self.added.said()} if adds else {})
+                    {"adding": self.added.said()} if adds else {}) | (
+                    {"icloud": self.icloud_said(acc.user)} if acc and self.icloud else {})
 
     def label_marks(self) -> dict[str, list[str]]:
         """Help label answers that change no video, for this login: the videos with

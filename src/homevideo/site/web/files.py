@@ -24,7 +24,8 @@ class Files:
         for under the version the page named."""
         folder = STATIC if script is None else STATIC / SCRIPTS
         if (not re.fullmatch(r"[\w.-]+", name) or not (folder / name).is_file()
-            or (script is not None and not name.endswith(".js"))):
+            or (script is not None and not name.endswith(".js"))
+            or name == "icloud.html"):  # (only at its own address, with its own rules: web/icloud.py)
             return self.error(404, "not found")
         before = static_version(STATIC)
         body = (folder / name).read_bytes()

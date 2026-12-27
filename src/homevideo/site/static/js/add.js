@@ -117,7 +117,8 @@ const pickHtml = () => `<h2>Add photos, videos and documents</h2>
   <p class="add-lead">They go to the family's own server, not to a company. You choose who can see them.</p>
   <button type="button" class="primary add-big" data-add="files">Choose photos or documents</button>
   <p class="add-drop muted">On a computer you can also drop them here.</p>
-  ${leftOut()}${keepYours()}`;
+  ${leftOut()}${keepYours()}
+  ${state.icloud && state.icloud.can ? `<p class="add-keep"><b>Photos in iCloud?</b> They can be copied here every day by themselves. <a class="link" href="/icloud">See how that works</a></p>` : ""}`;
 
 function whoPageHtml() {
   const pics = ad.files.filter(f => f.url), one = ad.files.length === 1, names = ad.files.filter(f => f.kind === "document").slice(0, 4);

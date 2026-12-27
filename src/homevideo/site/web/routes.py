@@ -152,6 +152,17 @@ Routes (all but the login page and static files need a signed-in session):
                                     iPhone itself while the app is closed (``Authorization: Bearer``
                                     and the session token). A trial: it is read, summed and let go.
                                     X-Received-Bytes and X-Received-SHA256 say what arrived
+    GET  /icloud                    the logins in serve --icloud-logins (as everything of it; 404 for
+                                    the others): the page for signing in to iCloud, by itself
+                                    (web/icloud.py)
+    GET  /api/icloud                {state: off | waiting | copying | on | expired | stuck, account
+                                    (in part), last, done, total, kept, aside, missing, keeper}
+    POST /api/icloud/start          {apple_id, a}: {id, need: proof, challenge} | {id, need: a}. The
+                                    password is never sent: static/srp.js
+    POST /api/icloud/<id>           the next step, {m1, m2} | {a} | {code, phone} | {text} | {}: what
+                                    is needed next, or {done, photos}; 422: Apple said no
+    POST /api/icloud/cancel         never mind
+    POST /api/icloud/disconnect     signed out and deleted: {told: whether Apple confirmed it}
     GET  /api/deleted               what this login deleted and can put back: {items: [{key, name,
                                     kind, at, until}]}
     GET  /media/deleted/<item>      its small picture, for whoever deleted it
@@ -274,6 +285,10 @@ class Routes:
         user = self.user()
         if user is None:
             return self.error(401, "sign in first")
+        if parts == ["icloud"]:
+            return self.icloud_page(user)
+        if parts == ["api", "icloud"]:
+            return self.icloud_get(user)
         if parts == ["api", "library"]:
             return self.send_kept(self.app.library_payload()
                                   | self.app.movies_flags(user), user)
@@ -686,6 +701,8 @@ class Routes:
             return self.add_change(method, parts[2:], user)
         if method == "POST" and parts == ["api", "phone", "check"]:
             return self.phone_check(user)
+        if parts[:2] == ["api", "icloud"]:
+            return self.icloud_change(method, parts[2:], user)
         if parts[:2] in (["api", "discs"], ["api", "requests"]):
             return self.discs_change(method, parts, user)
         if method == "POST" and parts == ["api", "media", "extras"]:

@@ -1,0 +1,266 @@
+"""A daily copy of someone's iCloud photos: signing in without this server ever seeing the
+password, what is kept of it and how it goes away again, and photos that arrive once, whole
+and theirs alone. (The program that talks to Apple: test_site_icloud_helper.py.)"""
+
+import json
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from conftest import needs_ffmpeg
+from test_site import _client, lib  # noqa: F401  (fixture)
+from test_site_added import _add, _jpeg, _movie, _post, _seen, adding  # noqa: F401  (fixture)
+from test_site_visibility import _get, _login, site  # noqa: F401  (fixture)
+
+from homevideo.site import icloud as icloud_mod
+from homevideo.site.icloud import ICloud, hours, masked
+
+SITE = Path(icloud_mod.__file__).parent
+A, PROOF = "B" * 344, "C" * 43 + "="
+
+
+@pytest.fixture
+def cloud(adding, tmp_path, monkeypatch):  # noqa: F811
+    app, base, root = adding
+    keep = tmp_path / "signins"
+    helper = tmp_path / "helper.py"
+    shutil.copy(Path(__file__).with_name("icloud_pretend_helper.py"), helper)
+    monkeypatch.setattr(icloud_mod, "HELPER", helper)
+    app.icloud = ICloud(keep, Path(sys.executable), app.added, {"walt"}, (0, 24))
+
+    def plan(*photos, **more):
+        (tmp_path / "pretend.json").write_text(json.dumps({"photos": photos, **more}))
+    plan()
+    return app, base, root, plan
+
+
+def _sign_in(call, base, code="123456"):
+    url = f"{base}/api/icloud"
+    said = _post(call, f"{url}/start", {"apple_id": " walt@example.com ", "a": A})[1]
+    if said["need"] == "a":
+        said = _post(call, f"{url}/{said['id']}", {"a": A})[1]
+    said = _post(call, f"{url}/{said['id']}", {"m1": PROOF, "m2": PROOF})[1]
+    return _post(call, f"{url}/{said['id']}", {"code": code}) if "need" in said else (0, said)
+
+
+def _photo(folder, number, name, data, half=None, **more):
+    (folder / f"file{number}").write_bytes(data)
+    if half:
+        (folder / f"half{number}").write_bytes(half)
+    return {"id": str(number), "name": name, "file": f"file{number}", **({"half": f"half{number}"} if half else {}), **more}
+
+
+def test_nobody_sees_it_who_may_not_have_it(cloud):
+    app, base, _, _ = cloud
+    walt, flora = _login(base, "walt"), _login(base, "flora")
+    for url in ("/icloud", "/api/icloud"):
+        assert walt(base + url)[0] == 200 and flora(base + url)[0] == 404 and _client()(base + url)[0] == 401
+    assert _post(flora, f"{base}/api/icloud/start", {"apple_id": "a@example.com", "a": A})[0] == 404
+    assert _get(walt, f"{base}/api/library")[1]["icloud"] == {"can": True, "stopped": []}
+    assert _get(flora, f"{base}/api/library")[1]["icloud"]["can"] is False
+    app.icloud = None  # (as it is until somebody turns it on)
+    assert walt(f"{base}/icloud")[0] == 404 and walt(f"{base}/api/icloud")[0] == 404
+    assert _post(walt, f"{base}/api/icloud/start", {})[0] == 404
+    assert "icloud" not in _get(walt, f"{base}/api/library")[1]
+
+
+def test_the_page_can_talk_to_nobody_else(cloud):
+    _, base, _, _ = cloud
+    _, headers, body = _login(base, "walt")(f"{base}/icloud")
+    rules = headers["Content-Security-Policy"]
+    assert "default-src 'none'" in rules and "connect-src 'self'" in rules and "form-action 'none'" in rules
+    assert "frame-ancestors 'none'" in rules and "unsafe" not in rules and headers["Cache-Control"] == "no-store"
+    assert b"<form" not in body and b"http" not in body
+    # Never without those rules.
+    assert _login(base, "walt")(f"{base}/static/icloud.html")[0] == 404
+    # The password is read in one place, and only ever handed to srp.js.
+    script = (SITE / "static" / "icloud.js").read_text()
+    assert script.count('$("secret").value;') == 1 and "prove(name, password, me" in script
+    for word in ("localStorage", "sessionStorage", "innerHTML", "console."):
+        assert word not in script + (SITE / "static" / "srp.js").read_text()
+
+
+def test_signing_in_and_disconnecting(cloud, tmp_path, capfd):
+    app, base, _, plan = cloud
+    plan(again=True)
+    walt = _login(base, "walt")
+    assert _post(walt, f"{base}/api/icloud/start", {"apple_id": "walt", "a": A})[0] == 400
+    code, said = _sign_in(walt, base, "111111")
+    assert code == 200 and said["wrong"]
+    assert _post(walt, f"{base}/api/icloud/{said['id']}", {"code": "12"})[0] == 400
+    assert _post(walt, f"{base}/api/icloud/{'0' * 32}", {"code": "123456"})[0] == 410
+    assert _post(walt, f"{base}/api/icloud/{said['id']}", {"code": "123 456".replace(" ", "")})[1] == {"done": True, "photos": 0}
+    me = _get(walt, f"{base}/api/icloud")[1]
+    assert me["state"] == "waiting" and me["account"] == "w•••@example.com" and "apple_id" not in me
+    # What is kept is for this computer's user only, and outside the family's files.
+    kept = [p for p in app.icloud.root.rglob("*")]
+    assert {p.name for p in kept if p.is_file()} == {"state.json", "session"}
+    assert all(stat.S_IMODE(p.stat().st_mode) == 0o700 for p in [app.icloud.root, *kept] if p.is_dir())
+    assert stat.S_IMODE(next(p for p in kept if p.name == "state.json").stat().st_mode) == 0o600
+    # Signing out: at Apple, and here whatever Apple says.
+    plan(out=False)
+    assert _post(walt, f"{base}/api/icloud/disconnect", {})[1] == {"told": False}
+    assert [p.name for p in app.icloud.root.rglob("*") if p.is_file()] == ["state.json"]
+    assert "example.com" not in next(app.icloud.root.rglob("state.json")).read_text()
+    assert _get(walt, f"{base}/api/icloud")[1]["state"] == "off"
+    said = "".join(capfd.readouterr())
+    assert "example" not in said and "123456" not in said
+
+
+def test_a_sign_in_that_fails_leaves_the_old_one(cloud):
+    app, base, _, plan = cloud
+    walt = _login(base, "walt")
+    assert _sign_in(walt, base)[1]["done"]
+    plan(refuse="wrong")
+    said = _post(walt, f"{base}/api/icloud/start", {"apple_id": "walt@example.com", "a": A})[1]
+    code, out = _post(walt, f"{base}/api/icloud/{said['id']}", {"m1": PROOF, "m2": PROOF})
+    assert code == 422 and "isn't right" in out["error"]
+    assert app.icloud.connected("walt") and not list(app.icloud.root.glob("*/new-*"))
+    # Called off halfway: nothing of it is left.
+    said = _post(walt, f"{base}/api/icloud/start", {"apple_id": "walt@example.com", "a": A})[1]
+    assert _post(walt, f"{base}/api/icloud/cancel", {})[0] == 200
+    assert not list(app.icloud.root.glob("*/new-*")) and not app.icloud._signing
+    # Apple locks an account that is tried too often.
+    codes = [_post(walt, f"{base}/api/icloud/start", {"apple_id": "walt@example.com", "a": A})[0] for _ in range(6)]
+    assert codes[-1] == 429
+    app.icloud.cancel("walt")
+
+
+@needs_ffmpeg
+def test_photos_arrive_once_and_are_theirs_alone(cloud, tmp_path):
+    app, base, root, plan = cloud
+    walt, flora = _login(base, "walt"), _login(base, "flora")
+    by_hand = _add(walt, base, "sent before.jpg", _jpeg("green"))[1]["key"]
+    movie = _movie(tmp_path)
+    photos = [_photo(tmp_path, 1, "IMG_1.jpg", _jpeg("red"), half=movie),
+              _photo(tmp_path, 2, "IMG_2.jpg", _jpeg("green")),
+              _photo(tmp_path, 3, "IMG_3.DNG", b"a camera's own file"),
+              _photo(tmp_path, 4, "IMG_1.mov", movie),
+              _photo(tmp_path, 5, "IMG_5.jpg", _jpeg("blue"), lost=True),
+              _photo(tmp_path, 6, "IMG_6.jpg", b"no picture at all")]
+    plan(*photos)
+    _sign_in(walt, base)
+    assert app.icloud.due() == "walt"
+    app.icloud.copy("walt")
+    here = _seen(walt, base)
+    assert len(here) == 3 and by_hand in here  # (the one sent before is not here twice)
+    assert not set(here) & set(_seen(flora, base))
+    owners = app.store.owners()
+    assert all(owners[k] == "walt" for k in here)
+    names = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    year = "walt/Photos and videos/2019"
+    assert {f"{year}/IMG_1.jpg", f"{year}/IMG_1_HEVC.MOV", f"{year}/IMG_1.mov",
+            "walt/Other files/IMG_3.DNG", "walt/Other files/IMG_6.jpg"} <= names
+    assert not [p for p in (root / ".sending").iterdir()]
+    # The moving half is no video of its own, but moves the picture.
+    still = next(k for k in here if app.photos.catalog()[int(k[6:])]["path"].endswith("IMG_1.jpg"))
+    assert app.photos._build()[int(still[6:])]["live"].endswith("IMG_1_HEVC.MOV")
+    me = _get(walt, f"{base}/api/icloud")[1]
+    assert (me["state"], me["whole"], me["kept"], me["aside"], me["missing"]) == ("on", True, 5, 2, 1)
+    assert app.icloud.due() is None  # (until tomorrow)
+    # Again: only what is missing is asked for.
+    (tmp_path / "heard").unlink()
+    app.icloud.copy("walt")
+    heard = [json.loads(x) for x in (tmp_path / "heard").read_text().splitlines()]
+    assert [h["get"] for h in heard if "get" in h] == ["photo"] and len(_seen(walt, base)) == 3
+    # Deleted here, it stays gone, moving half and all.
+    for do in ("delete", "erase"):
+        assert _post(walt, f"{base}/api/deleted", {"items": [still], "do": do})[0] == 200
+    assert not (root / year / "IMG_1_HEVC.MOV").exists() and (root / year / "IMG_1.mov").exists()
+    app.icloud.copy("walt")
+    assert still not in _seen(walt, base) and len(_seen(walt, base)) == 2
+
+
+@needs_ffmpeg
+def test_a_moving_half_is_never_another_pictures(cloud, tmp_path):
+    app, base, root, plan = cloud
+    walt, movie = _login(base, "walt"), _movie(tmp_path)
+    _add(walt, base, "IMG_1.jpg", _jpeg("green"))
+    folder = next(root.rglob("IMG_1.jpg")).parent
+    plan(_photo(tmp_path, 1, "IMG_1.jpeg", _jpeg("red"), half=movie))
+    _sign_in(walt, base)
+    app.icloud.copy("walt")
+    new = [p for p in root.rglob("*") if p.is_file() and p.parent != folder or p.suffix == ".jpeg"]
+    assert new
+    lives = [p for p in app.photos._build().values() if p.get("live")]
+    assert [Path(p["path"]).suffix for p in lives] == [".jpeg"]
+
+
+def test_a_sign_in_that_ran_out_is_said(cloud):
+    app, base, _, plan = cloud
+    app.store.update_user("flora", can_edit=True)
+    walt, ben = _login(base, "walt"), _login(base, "ben")
+    _sign_in(walt, base)
+    plan(failed="apple")  # (Apple having a bad day is not that)
+    app.icloud.copy("walt")
+    assert _get(walt, f"{base}/api/icloud")[1]["state"] == "waiting" and app.icloud.due() is None
+    plan(failed="expired")
+    app.icloud.copy("walt")
+    assert _get(walt, f"{base}/api/icloud")[1]["state"] == "expired" and app.icloud.due() is None
+    stopped = _get(walt, f"{base}/api/library")[1]["icloud"]["stopped"]
+    assert [(s["you"], s["state"]) for s in stopped] == [(True, "expired")]
+    # Who looks after the server hears it too; nobody else does.
+    assert app.store.keeper() == "ben"
+    assert [(s["you"], s["state"]) for s in _get(ben, f"{base}/api/library")[1]["icloud"]["stopped"]] == [(False, "expired")]
+    assert _get(_login(base, "flora"), f"{base}/api/library")[1]["icloud"]["stopped"] == []
+    plan()
+    assert _sign_in(walt, base)[1]["done"]
+    assert _get(walt, f"{base}/api/icloud")[1]["state"] == "waiting" and app.icloud.due() == "walt"
+
+
+@needs_ffmpeg
+def test_disconnecting_does_not_wait_for_a_copy(cloud, tmp_path):
+    app, base, _, plan = cloud
+    walt = _login(base, "walt")
+    plan(_photo(tmp_path, 1, "IMG_1.jpg", _jpeg(), slow=30))
+    _sign_in(walt, base)
+    copying = threading.Thread(target=app.icloud.copy, args=("walt",))
+    copying.start()
+    while not (app.icloud._now and app.icloud._at_work and "get" in (tmp_path / "heard").read_text()):
+        time.sleep(0.05)
+    start = time.monotonic()
+    plan()
+    assert _post(walt, f"{base}/api/icloud/disconnect", {})[1] == {"told": True}
+    copying.join(5)
+    assert time.monotonic() - start < 10 and not copying.is_alive()
+    assert not app.icloud.connected("walt") and _get(walt, f"{base}/api/icloud")[1]["state"] == "off"
+
+
+def test_a_login_that_is_turned_off_leaves_no_sign_in(cloud):
+    app, base, _, _ = cloud
+    _sign_in(_login(base, "walt"), base)
+    app.store.update_user("walt", disabled=True)
+    assert app.icloud.due() is None and not app.icloud.connected("walt")
+
+
+def test_never_on_the_familys_storage(cloud, tmp_path):
+    app, _, root, _ = cloud
+    with pytest.raises(ValueError):
+        ICloud(root / "signins", Path(sys.executable), app.added, {"walt"})
+
+
+def test_words():
+    assert masked("walt@example.com") == "w•••@example.com"
+    assert hours("9-21") == (9, 21)
+    for bad in ("21-9", "x", "9-25"):
+        with pytest.raises(ValueError):
+            hours(bad)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_browsers_proof():
+    """srp.js against numbers worked out by the library that the server uses (made-up
+    password, fixed random numbers): what Apple checks is exactly this."""
+    known = json.loads((Path(__file__).with_name("icloud_proofs.json")).read_text())
+    code = f"""import {{ begin, prove, sent }} from "{(SITE / 'static' / 'srp.js').as_uri()}";
+      for (const k of {json.dumps(known)}) {{
+        const me = begin(Uint8Array.from(k.random.match(/../g), h => parseInt(h, 16)));
+        console.log(JSON.stringify({{ a: sent(me), ...await prove(k.name, k.password, me, k.question) }}));
+      }}"""
+    out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True)
+    assert [json.loads(x) for x in out.stdout.splitlines()] == [k["answer"] for k in known]

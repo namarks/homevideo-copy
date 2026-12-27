@@ -1,0 +1,546 @@
+"""A daily copy of someone's iCloud photos, made by this server (``serve --icloud-root DIR
+--icloud-python PYTHON --icloud-logins LOGIN,...``). For who would rather sign in once than
+have an app send them; nobody has it until their login is named there.
+
+What a sign-in is, and so what is kept here: Apple has no permission for photos alone. A
+sign-in to iCloud on the web opens all of that account that iCloud shows on the web: photos,
+but also mail, files, notes and contacts, to read and to change. So:
+
+- The password never comes here. Apple's sign-in needs two proofs made with it, not the
+  password, and the person's own browser makes them (static/icloud.js). What this server
+  passes on is worth nothing a minute later. The six-digit code does pass through, once.
+- The sign-in that Apple gives in return is all that is kept, in::
+
+      <root>/<a number for the login>/state.json   whose it is, and how the copying goes
+                                      seen.db      which photos are here already
+                                      session/     the sign-in itself
+
+  readable by this computer's own user only, never on the storage the family's files are
+  on, in no backup of the site's, in no log, and never sent to any page. Whoever can use
+  that user on this computer could use it. It lasts about two months; then Apple asks again.
+- One separate program (icloud_helper.py) touches it, and can only sign in, list, fetch and
+  sign out. Nothing here can change or delete anything in anyone's iCloud.
+- "Disconnect" signs it out at Apple and deletes it.
+
+What is copied is theirs and private from the first moment, like what they add themselves
+(`Added.bring`): originals, with the moving half of a Live Photo, without what they keep in
+Hidden or have deleted, and without a shared library. A photo that is here already (sent
+from the app, or added by hand) is not kept twice. What they delete here stays gone, and
+what they delete in iCloud stays here.
+
+One photo is fetched at a time for the whole house, everyone in turn: a first copy takes days.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import queue
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from .added import AWAY, Refused
+
+HELPER = Path(__file__).with_name("icloud_helper.py")
+APPLE_ID = re.compile(r"^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$")
+NUMBER = re.compile(r"^[A-Za-z0-9+/]{80,348}={0,2}$")  # (what the browser sends, in base64)
+PROOF = re.compile(r"^[A-Za-z0-9+/]{43}=$")
+
+DAY = 20 * 3600        # a copy that ended this long ago is due again
+TURN = 2 * 3600        # how long one person's copying goes on before the next one's turn
+AGAIN = 3600           # after something went wrong
+STALE = 3 * 86400      # nothing worked for this long: said, whatever the reason
+MISSES = 5             # a photo that can't be fetched is let be after this many tries...
+MISS_REST = 14 * 86400  # ...for this long
+SIGN_IN_SECS = 600
+STARTS_AN_HOUR = 6     # (Apple locks an account that is guessed at)
+
+WORDS = {
+    "wrong": "Apple says that the address or the password isn't right.",
+    "locked": "Apple has locked this account for now. Unlock it on your iPhone or at iforgot.apple.com, then try again.",
+    "key": "This account signs in with a security key, and that can't be used from here. "
+           "The app on your iPhone can send your photos instead.",
+    "plain": "Apple only lets this work for an account with two-factor authentication and an iPhone, iPad or Mac.",
+    "protected": "Your account has Advanced Data Protection on. On your iPhone, turn on Access iCloud Data on the Web "
+                 "(Settings, your name, iCloud), try again, and allow it when your iPhone asks.",
+    "code": "That was too many codes. Start again in a little while.",
+    "away": "Apple can't be reached right now. Try again in a little while.",
+    "apple": "Apple didn't accept the sign-in. Try again in a little while.",
+    "silent": "Apple can't be reached right now. Try again in a little while.",
+    "late": "That took too long. Start again.",
+}
+
+
+class Ended(Exception):
+    """The helper stopped, or said ``failed``: ``why`` is its word."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.why = why
+
+
+class Helper:
+    """icloud_helper.py at work: one line to it, one line back."""
+
+    def __init__(self, python: Path, ask: dict):
+        # Its own Python, that finds none of our files and none of our settings, in its own
+        # group: when the site is restarted it ends by itself, never halfway through
+        # writing the sign-in.
+        env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "TMPDIR") if k in os.environ}
+        self.run = subprocess.Popen([str(python), "-I", str(HELPER)], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                                    cwd="/", text=True, encoding="utf-8", start_new_session=True)
+        self.said: queue.Queue = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+        self.tell(ask)
+
+    def _read(self) -> None:
+        with contextlib.suppress(ValueError, OSError):
+            for line in self.run.stdout:
+                self.said.put(line)
+        self.said.put(None)
+
+    def tell(self, what: dict) -> None:
+        try:
+            self.run.stdin.write(json.dumps(what) + "\n")
+            self.run.stdin.flush()
+        except (OSError, ValueError):
+            raise Ended("apple") from None
+
+    def hear(self, secs: float) -> dict:
+        try:
+            line = self.said.get(timeout=secs)
+        except queue.Empty:
+            raise Ended("silent") from None
+        try:
+            said = json.loads(line) if line else {}
+        except ValueError:
+            said = {}
+        if not isinstance(said, dict) or not said or "failed" in said:
+            raise Ended(str(said.get("failed") or "apple") if isinstance(said, dict) else "apple")
+        return said
+
+    def close(self, now: bool = False) -> None:
+        """``now``: whatever it was doing with the sign-in, that one is being thrown away."""
+        if now:
+            self.run.kill()
+        with contextlib.suppress(OSError, ValueError):
+            self.run.stdin.close()
+        try:
+            self.run.wait(10)
+        except subprocess.TimeoutExpired:
+            self.run.kill()
+            self.run.wait()
+        with contextlib.suppress(OSError):
+            self.run.stdout.close()
+
+
+class SignIn:
+    """Somebody signing in right now."""
+
+    def __init__(self, username: str, apple_id: str, folder: Path):
+        self.id, self.username, self.apple_id = secrets.token_hex(16), username, apple_id
+        self.folder, self.helper = folder, None
+        self.until = time.monotonic() + SIGN_IN_SECS
+        self.lock = threading.Lock()  # (one step at a time)
+        self.step = "proof"
+
+
+class ICloud:
+    def __init__(self, root: Path, python: Path, added, logins: set[str], hours: tuple[int, int] = (9, 21)):
+        self.root, self.python = Path(root).expanduser().resolve(), Path(python).expanduser()
+        self.added, self.store, self.logins, self.hours = added, added.store, logins, hours
+        if self.root.is_relative_to(added.root):
+            raise ValueError("--icloud-root can't be inside --family-root: sign-ins stay on this computer")
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.root.chmod(0o700)
+        self._guard = threading.Lock()
+        self._signing: dict[str, SignIn] = {}  # by login
+        self._starts: dict[str, list[float]] = {}
+        self._working = threading.Lock()  # one copy at a time
+        self._now: dict | None = None  # {"by", "done", "total"} of the one that is going on
+        self._stop: set[str] = set()  # logins whose copy has to stop at once
+        self._at_work: Helper | None = None
+
+    # ---- what is known ---------------------------------------------------------------
+
+    def can(self, user: dict | None) -> bool:
+        return bool(user) and user["username"] in self.logins and bool(user.get("can_edit")) \
+            and (self.added.logins is None or user["username"] in self.added.logins)
+
+    def _folder(self, username: str) -> Path:
+        # (A number, so that no login's name is ever a path.)
+        return self.root / hashlib.sha256(username.encode()).hexdigest()[:24]
+
+    def _state(self, username: str) -> dict:
+        try:
+            state = json.loads((self._folder(username) / "state.json").read_text("utf-8"))
+            return state if isinstance(state, dict) and state.get("login") == username else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _note(self, username: str, **what) -> None:
+        with self._guard:
+            folder = self._folder(username)
+            folder.mkdir(mode=0o700, exist_ok=True)
+            state = {**self._state(username), "login": username, **what}
+            part = folder / "state.part"
+            with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            part.replace(folder / "state.json")
+
+    def connected(self, username: str) -> bool:
+        return bool(self._state(username).get("apple_id")) and (self._folder(username) / "session").is_dir()
+
+    def said(self, username: str) -> dict:
+        """What this person is told: never the sign-in, and the address only in part."""
+        state = self._state(username)
+        if not self.connected(username):
+            return {"state": "off", "kept": state.get("kept", 0)}
+        now, last = time.time(), state.get("ended") or state.get("since") or 0
+        going = self._now if self._now and self._now["by"] == username else None
+        return {
+            "state": "expired" if state.get("expired") else
+                     "stuck" if state.get("full") or now - last > STALE and state.get("wrong") else
+                     "copying" if going else "waiting" if not state.get("whole") else "on",
+            "account": masked(state["apple_id"]), "since": state.get("since"), "last": state.get("ended"),
+            "protected": state.get("expired") == "protected", "full": bool(state.get("full")),
+            "whole": bool(state.get("whole")), "kept": state.get("kept", 0), "aside": state.get("aside", 0),
+            "missing": state.get("missing", 0),
+            "done": going["done"] if going else state.get("done", 0),
+            "total": going["total"] if going else state.get("total", 0)}
+
+    def attention(self, user: dict | None) -> list[dict]:
+        """Whose copy has stopped: the person's own, and for the keeper everyone's."""
+        if not user:
+            return []
+        keeper = user["username"] == self.store.keeper()
+        out = []
+        for u in self.store.users():
+            if u["username"] in self.logins and not u["disabled"] and (keeper or u["username"] == user["username"]):
+                state = self.said(u["username"])["state"]
+                if state in ("expired", "stuck"):
+                    out.append({"name": u["display_name"], "you": u["username"] == user["username"], "state": state})
+        return out
+
+    # ---- signing in ------------------------------------------------------------------
+
+    def start(self, username: str, data: dict) -> dict:
+        """{apple_id, a}: Apple's question, for the person's browser to answer."""
+        apple_id, a = data.get("apple_id"), data.get("a")
+        if not isinstance(apple_id, str) or not APPLE_ID.match(apple_id := apple_id.strip()):
+            raise Refused("Type the email address of your Apple Account.")
+        if not isinstance(a, str) or not NUMBER.match(a):
+            raise Refused("This page is out of date. Load it again.")
+        self.cancel(username)
+        with self._guard:
+            now = time.monotonic()
+            recent = [t for t in self._starts.get(username, []) if now - t < 3600]
+            if len(recent) >= STARTS_AN_HOUR:
+                raise Refused("That was a lot of tries. So that Apple doesn't lock your account, wait an hour.", 429)
+            if len(self._signing) >= 3:
+                raise Refused("Someone else is signing in right now. Try again in a few minutes.", 503)
+            self._starts[username] = [*recent, now]
+            mine = self._folder(username)
+            mine.mkdir(mode=0o700, exist_ok=True)
+            folder = mine / f"new-{secrets.token_hex(4)}"
+            folder.mkdir(mode=0o700)
+            going = self._signing[username] = SignIn(username, apple_id, folder)
+        threading.Thread(target=self._late, args=(going,), daemon=True).start()
+        with going.lock:
+            return self._step(going, None, {"do": "signin", "folder": str(folder), "apple_id": apple_id, "a": a})
+
+    def _late(self, going: SignIn) -> None:
+        time.sleep(max(0.0, going.until - time.monotonic()))
+        self._drop(going)
+
+    def answer(self, username: str, sent: str, data: dict) -> dict:
+        """The person's next step: {a} | {m1, m2} | {code[, phone]} | {text: phone id} | {}
+        (still waiting for their yes on their iPhone)."""
+        going = self._signing.get(username)
+        if going is None or not secrets.compare_digest(going.id, sent):
+            raise Refused(WORDS["late"], 410)
+        what: dict | None = None
+        if going.step == "again" and isinstance(data.get("a"), str) and NUMBER.match(data["a"]):
+            what = {"a": data["a"]}
+        elif going.step == "proof" and all(isinstance(data.get(k), str) and PROOF.match(data[k]) for k in ("m1", "m2")):
+            what = {"m1": data["m1"], "m2": data["m2"]}
+        elif going.step == "code" and isinstance(data.get("text"), int):
+            what = {"text": data["text"]}
+        elif going.step == "code" and re.fullmatch(r"[0-9]{6}", str(data.get("code") or "")):
+            what = {"code": str(data["code"]), "phone": data["phone"] if isinstance(data.get("phone"), int) else None}
+        elif going.step != "approve":
+            raise Refused("Type the six numbers." if going.step == "code" else WORDS["late"])
+        if not going.lock.acquire(timeout=1):
+            raise Refused("One moment, Apple is still looking at the last one.", 409)
+        try:
+            return self._step(going, what)
+        finally:
+            going.lock.release()
+
+    def _step(self, going: SignIn, what: dict | None, first: dict | None = None) -> dict:
+        try:
+            if first:
+                going.helper = Helper(self.python, first)
+            elif what:
+                going.helper.tell(what)
+            try:
+                said = going.helper.hear(20 if going.step == "approve" else 90)
+            except Ended as exc:
+                if going.step == "approve" and exc.why == "silent" and going.helper.run.poll() is None \
+                        and time.monotonic() < going.until:
+                    return {"id": going.id, "need": "approve"}
+                raise
+        except (Ended, OSError) as exc:
+            self._drop(going)
+            why = exc.why if isinstance(exc, Ended) else "apple"
+            raise Refused(WORDS.get(why, WORDS["apple"]), 422) from None
+        if said.get("again"):
+            going.step = "again"
+            return {"id": going.id, "need": "a"}
+        if "challenge" in said:
+            going.step = "proof"
+            return {"id": going.id, "need": "proof", "challenge": said["challenge"]}
+        if said.get("need") in ("code", "approve"):
+            going.step = said["need"]
+            return {"id": going.id, **said}
+        if said.get("done"):
+            return self._in(going, int(said.get("photos") or 0))
+        self._drop(going)
+        raise Refused(WORDS["apple"], 422)
+
+    def _in(self, going: SignIn, photos: int) -> dict:
+        """Signed in: the new sign-in takes the place of the one before."""
+        going.helper.close()
+        username = going.username
+        self._halt(username)
+        with self._working:  # (a copy with the old one has let go of it)
+            self._stop.discard(username)
+            with self._guard:
+                if self._signing.get(username) is not going:  # (called off, or too late)
+                    raise Refused(WORDS["late"], 410)
+                del self._signing[username]
+                session = self._folder(username) / "session"
+                shutil.rmtree(session, ignore_errors=True)
+                going.folder.rename(session)
+            self._note(username, apple_id=going.apple_id, since=time.time(), expired=None, wrong=0,
+                       ended=None, tried=None, whole=False, total=photos, done=0, full=False)
+        return {"done": True, "photos": photos}
+
+    def _drop(self, going: SignIn) -> None:
+        with self._guard:
+            if self._signing.get(going.username) is not going:
+                return
+            del self._signing[going.username]
+        if going.helper:
+            going.helper.close(now=True)
+        shutil.rmtree(going.folder, ignore_errors=True)
+
+    def cancel(self, username: str) -> None:
+        going = self._signing.get(username)
+        if going:
+            self._drop(going)
+
+    def disconnect(self, username: str) -> dict:
+        """Signed out at Apple as far as that goes, and gone from here whatever Apple says.
+        {told: whether Apple said yes}. What was copied stays, and so does the list of it."""
+        self.cancel(username)
+        state = self._state(username)
+        self._halt(username)
+        told = False
+        with self._working:
+            self._stop.discard(username)
+            session = self._folder(username) / "session"
+            if session.is_dir() and state.get("apple_id"):
+                with contextlib.suppress(Ended, OSError):
+                    helper = Helper(self.python, {"do": "out", "folder": str(session), "apple_id": state["apple_id"]})
+                    try:
+                        told = helper.hear(45).get("done") is True
+                    finally:
+                        helper.close()
+            shutil.rmtree(session, ignore_errors=True)
+            if session.exists():
+                raise OSError("the sign-in could not be deleted")
+            if state:
+                self._note(username, apple_id=None, since=None, expired=None, ended=None, tried=None,
+                           whole=False, total=0, done=0)
+        return {"told": told}
+
+    def _halt(self, username: str) -> None:
+        """Their copy lets go of the sign-in, now: it is about to be deleted or replaced."""
+        if self._now and self._now["by"] == username:
+            self._stop.add(username)
+            if self._at_work:
+                self._at_work.run.kill()
+
+    # ---- the daily copy --------------------------------------------------------------
+
+    def keep_copying(self) -> None:
+        """In the background for as long as the site runs."""
+        self._clean()
+        while True:
+            time.sleep(60)
+            try:
+                username = self.due()
+                if username:
+                    self.copy(username)
+            except Exception as exc:  # (never the end of everyone's copies)
+                print(f"icloud: {type(exc).__name__}", flush=True)
+
+    def _clean(self) -> None:
+        """Sign-ins that were cut off halfway."""
+        for folder in self.root.glob("*/new-*"):
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def open_now(self) -> bool:
+        first, last = self.hours
+        return first <= time.localtime().tm_hour < last
+
+    def due(self) -> str | None:
+        """Whose turn it is: who has waited longest since anything was tried for them."""
+        if not self.open_now():
+            return None
+        now, waiting = time.time(), []
+        for user in self.store.users():
+            name = user["username"]
+            if not self.connected(name):
+                continue
+            if user["disabled"]:  # (nobody can disconnect it any more, so it goes)
+                with contextlib.suppress(OSError):
+                    self.disconnect(name)
+                continue
+            state = self._state(name)
+            if not self.can(user) or state.get("expired"):
+                continue
+            tried, ended = state.get("tried") or 0, state.get("ended") or 0
+            rest = AGAIN * min(6, state["wrong"]) if state.get("wrong") else 0
+            if now - tried >= rest and (not state.get("whole") or now - ended >= DAY):
+                waiting.append((tried, name))
+        return min(waiting)[1] if waiting else None
+
+    @contextlib.contextmanager
+    def _seen(self, username: str):
+        """What is here already, by iCloud's own number for it."""
+        path = self._folder(username) / "seen.db"
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+        db = sqlite3.connect(path)
+        try:
+            db.execute("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, item TEXT, at REAL NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS missed (id TEXT PRIMARY KEY, tries INTEGER NOT NULL, at REAL NOT NULL)")
+            yield db
+        finally:
+            db.close()
+
+    def copy(self, username: str) -> None:
+        """One turn of one person's copy. Everything it learns is noted as it goes."""
+        with self._working, self._seen(username) as seen:
+            state = self._state(username)
+            session = self._folder(username) / "session"
+            if not self.connected(username):
+                return
+            started, new, ended = time.monotonic(), 0, None
+            self._note(username, tried=time.time())
+            self._now = {"by": username, "done": 0, "total": state.get("total", 0)}
+            helper = None
+            try:
+                if not self.added.there():
+                    raise Refused(AWAY, 503)
+                helper = Helper(self.python, {"do": "photos", "folder": str(session), "apple_id": state["apple_id"]})
+                self._at_work = helper
+                self._now["total"] = int(helper.hear(300).get("photos") or 0)
+                lost = 0
+                while username not in self._stop:
+                    said = helper.hear(300)
+                    if said.get("end"):
+                        ended = time.time()
+                        break
+                    if time.monotonic() - started > TURN or not self.open_now():
+                        break
+                    got = self._one(username, helper, said["photo"], seen)
+                    new += got == "new"
+                    lost = lost + 1 if got == "lost" else 0 if got == "new" else lost
+                    if lost >= 20:  # (it isn't the photos: leave Apple alone for a while)
+                        raise Ended("away")
+                    self._now["done"] += 1
+                    helper.tell({"next": True})
+                self._note(username, wrong=0, full=False)
+            except Ended as exc:
+                if username in self._stop:
+                    return
+                wrong = state.get("wrong", 0) + 1
+                self._note(username, wrong=wrong)
+                # (Apple turns people away for a moment too, in the same words.)
+                if exc.why == "expired" or (exc.why == "protected" and wrong >= 3):
+                    self._note(username, expired=exc.why)
+                print(f"icloud: a copy stopped: {exc.why if exc.why in WORDS or exc.why == 'expired' else 'apple'}", flush=True)
+            except (Refused, OSError, sqlite3.Error) as exc:
+                self._note(username, wrong=state.get("wrong", 0) + 1, full=getattr(exc, "status", 0) == 507)
+                print(f"icloud: a copy stopped: {type(exc).__name__}", flush=True)
+            finally:
+                if helper:
+                    helper.close()
+                here = seen.execute("SELECT COUNT(*), SUM(item IS NULL) FROM seen").fetchone()
+                self._note(username, kept=here[0], aside=here[1] or 0,
+                           missing=seen.execute("SELECT COUNT(*) FROM missed").fetchone()[0],
+                           done=here[0], total=self._now["total"],
+                           **({"ended": ended, "whole": True} if ended else {}))
+                self._now = self._at_work = None
+                self._stop.discard(username)
+                if new:
+                    print(f"icloud: {new} new files", flush=True)
+
+    def _one(self, username: str, helper: Helper, photo: dict, seen) -> str:
+        """known | new | lost."""
+        number = str(photo["id"])
+        if seen.execute("SELECT 1 FROM seen WHERE id = ?", (number,)).fetchone():
+            return "known"
+        missed = seen.execute("SELECT tries, at FROM missed WHERE id = ?", (number,)).fetchone()
+        if missed and missed[0] >= MISSES and time.time() - missed[1] < MISS_REST:
+            return "known"
+
+        def fetch(path: Path, part: str) -> dict | None:
+            helper.tell({"get": part, "to": str(path)})
+            # (Up to a day for a very long video on a slow line; a line that hangs is
+            # given up by the helper itself.)
+            answer = helper.hear(86400)
+            if answer.get("lost") == "disk":
+                raise OSError("the storage can't be written to")
+            return answer.get("got")
+        name = str(photo["name"])
+        try:
+            said = self.added.bring(username, name, int(photo["size"]), photo.get("taken"), fetch,
+                                    f"{Path(name).stem}.MOV" if photo.get("motion") else None)
+        except Refused as exc:
+            if exc.status in (503, 507):  # (nowhere to put it: no fault of the photo's)
+                raise
+            said = {"lost": "refused"}
+        with seen:
+            if "lost" in said:
+                seen.execute("INSERT INTO missed VALUES (?, 1, ?) ON CONFLICT (id) DO UPDATE"
+                             " SET tries = tries + 1, at = excluded.at", (number, time.time()))
+                return "lost"
+            seen.execute("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", (number, said.get("key"), time.time()))
+            seen.execute("DELETE FROM missed WHERE id = ?", (number,))
+        return "new"
+
+
+def masked(apple_id: str) -> str:
+    """"walt@example.com" -> "w•••@example.com": enough to know which one it is."""
+    name, _, domain = apple_id.rpartition("@")
+    return f"{name[:1]}•••@{domain}"
+
+
+def hours(text: str) -> tuple[int, int]:
+    """"9-21" -> (9, 21)."""
+    m = re.fullmatch(r"(\d{1,2})-(\d{1,2})", text.strip())
+    if not m or not 0 <= int(m[1]) < int(m[2]) <= 24:
+        raise ValueError("--icloud-hours is two hours of a day, like 9-21")
+    return int(m[1]), int(m[2])

@@ -52,7 +52,10 @@ from .store import VISIBILITY_LEVELS
 from .understanding import beside, forget
 
 SENDING = ".sending"
-PHOTOS, DOCUMENTS = "Photos and videos", "Documents"
+PHOTOS, DOCUMENTS, OTHER = "Photos and videos", "Documents", "Other files"
+# The moving half of a Live Photo is "IMG_1_HEVC.MOV" beside "IMG_1.HEIC" (as `photos.live_key`
+# reads it), so that a video that is simply called IMG_1.MOV is never taken for it.
+HALF = "_HEVC"
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff", ".gif", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v", ".avi", ".3gp"}
 # Shown on the site when it can be (a PDF), else handed back as it came. No web pages
@@ -102,6 +105,14 @@ def kind_of(name: str) -> str | None:
     ext = Path(name).suffix.lower()
     return ("image" if ext in IMAGE_EXT else "video" if ext in VIDEO_EXT
             else "document" if ext in DOCUMENT_MIME else None)
+
+
+def _sum_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while data := f.read(PIECE):
+            digest.update(data)
+    return digest.hexdigest()
 
 
 def jpeg_size(path: Path) -> tuple[int, int] | None:
@@ -326,6 +337,68 @@ class Added:
             if "place" not in about:
                 shutil.rmtree(folder, ignore_errors=True)
 
+    def bring(self, username: str, name: str, size: int, modified: float | None, fetch,
+              motion: str | None = None) -> dict:
+        """A file that this server gets for ``username`` itself (homevideo.site.icloud):
+        theirs and private, and otherwise like one they sent. ``fetch(path, "photo")`` puts it
+        there and answers {size, head, pieces}, or None when it can't. ``motion``: what the
+        moving half of a Live Photo is called; it is fetched too, and kept beside its picture.
+
+        {key, again} as `finish` says it; {aside: True} for a file that this site can't show
+        (a camera's RAW, say): kept all the same, in "Other files" of their folder;
+        {lost: "photo" | "motion"}: nothing is kept, so it is asked for again another time."""
+        shown = file_name(name)
+        known = kind_of(shown) in ("image", "video")
+        # (Under a name that `start` takes, so that everything about room and rights is asked there.)
+        sent = self.start(username, {"name": shown if known else "file.pdf", "size": size,
+                                     "modified": modified, "level": "private"})["id"]
+        folder = self.root / SENDING / sent
+        half = file_name(motion) if motion and kind_of(shown) == "image" else ""
+        try:
+            got = fetch(folder / "data", "photo")
+            if not got or got["size"] != size:
+                raise Refused("photo")
+            (folder / "sums").write_text("".join(f"{n} {digest}\n" for n, digest in got["pieces"]),
+                                         encoding="ascii")
+            about = {**self._about(folder), "name": shown or "file", "head": got["head"]}
+            if half and kind_of(half) == "video":
+                part = fetch(folder / "motion", "motion")
+                if not part:
+                    raise Refused("motion")
+                about["motion"] = Path(half).suffix
+            self._write(folder, about)
+        except Refused as exc:
+            self.cancel(username, sent)
+            return {"lost": str(exc)}
+        except BaseException:
+            self.cancel(username, sent)
+            raise
+        if known:
+            try:
+                return self.finish(username, sent)
+            except Refused as exc:
+                if exc.status != 415:
+                    raise
+        self._aside(username, folder)
+        return {"aside": True}
+
+    def _aside(self, username: str, folder: Path) -> None:
+        about = self._about(folder)
+        sums = self._read_back(folder, about)
+        place = self.root / re.sub(r"^\.", "_", username) / OTHER
+        place.mkdir(parents=True, exist_ok=True)
+        stem, ext = os.path.splitext(about["name"])
+        for n in range(1, 100000):
+            path = place / (f"{stem} ({n}){ext}" if n > 1 else about["name"])
+            if not path.exists():
+                (folder / "data").rename(path)
+                if (folder / "motion").exists():
+                    (folder / "motion").rename(path.with_name(f"{path.stem}{HALF}{about['motion']}"))
+                break
+            if path.stat().st_size == about["size"] and _sum_of(path) == sums:
+                break
+        shutil.rmtree(folder, ignore_errors=True)
+
     # ---- deleting ----------------------------------------------------------------
     # A deleted file stays where it is, but nobody sees it on the site any more
     # (`Access`). After DELETED_DAYS, or when its owner says so, it goes for good.
@@ -408,6 +481,11 @@ class Added:
                 if files is None:
                     raise Refused("Its file isn't where it was added, so it is left alone.", 409)
                 self.store.retire_places([self._place(p) for p in files])  # (before a name is free)
+                for half in [h for p in files if kind_of(p.name) == "image" for h in self._half_of(p)]:
+                    half.unlink(missing_ok=True)
+                    self.photos.live_cached(str(half)).unlink(missing_ok=True)
+                    with self.faces.connect(write=True) as db:
+                        db.execute("UPDATE media SET path = 'deleted/' || id WHERE path = ?", (str(half),))
                 for path in files:
                     path.unlink(missing_ok=True)
                 if key.startswith("photo:"):
@@ -473,11 +551,13 @@ class Added:
                 if (folder / "data").exists():  # (also when it was only noted where it would go)
                     key = self.store.added_key(username, about["size"], sha256=about["sha256"])
                     if key:
+                        self._half(folder, about, key)
                         shutil.rmtree(folder, ignore_errors=True)
                         return {"key": key, "again": True}
                     if "place" not in about:
                         about = {**about, **self._look(folder / "data", about)}
                     about = self._put(folder, about)
+                self._half(folder, about)
                 key = (self._as_document if about["kind"] == "document" else self._as_photo)(
                     username, sent, about, known)
                 shutil.rmtree(folder, ignore_errors=True)
@@ -558,14 +638,61 @@ class Added:
             place.mkdir(parents=True, exist_ok=True)
             stem, ext = os.path.splitext(about["name"])
             taken = {p.name.casefold() for p in place.iterdir()}
+            # A picture and its moving half find each other by name, so no other picture may
+            # share a name with a half that is there, nor a new half with a picture.
+            halves = {m[:-len(HALF)] for m in (os.path.splitext(t)[0] for t in taken)
+                      if m.endswith(HALF.lower())}
+            stems = {os.path.splitext(t)[0] for t in taken}
+            picture = about["kind"] == "image"
+
+            def free(name: str) -> bool:
+                own = os.path.splitext(name.casefold())[0]
+                return not (name.casefold() in taken or (picture and own in halves)
+                            or ("motion" in about and own in stems)
+                            or self.store.place_retired(self._place(place / name)))
             n, name = 1, about["name"]
-            while name.casefold() in taken or self.store.place_retired(self._place(place / name)):
+            while not free(name):
                 n += 1
                 name = f"{stem} ({n}){ext}"
             about = {**about, "place": str(place / name)}
             self._write(folder, about)
             (folder / "data").rename(place / name)
         return about
+
+    def _half(self, folder: Path, about: dict, key: str | None = None) -> None:
+        """The moving half of a Live Photo beside its picture (``key``: of one that was here
+        already), listed as hidden: it is only ever seen through the picture, by whoever may
+        see that."""
+        if "motion" not in about:
+            return
+        if key is None:
+            picture = Path(about["place"])
+        else:
+            files = self._files(key) if key.startswith("photo:") else None
+            if not files:
+                return
+            picture = files[0]
+        half = picture.with_name(f"{picture.stem}{HALF}{about['motion']}")
+        if (folder / "motion").exists():
+            with self._naming:
+                names = {picture.stem.casefold(), half.stem.casefold()}
+                if key is not None and any(p.stem.casefold() in names and p.name != picture.name
+                                           for p in picture.parent.iterdir()):
+                    return  # (it has one, or another file has its name)
+                (folder / "motion").rename(half)
+        elif key is not None or not half.exists():
+            return
+        # (Also when the site stopped between the two.)
+        with self.faces.connect(write=True) as db:
+            self.faces.media_id(db, str(half), kind="video", library="Live Photos", hidden=1)
+
+    def _half_of(self, picture: Path) -> list[Path]:
+        with self.faces.connect() as db:
+            rows = db.execute("SELECT path FROM media WHERE kind = 'video' AND hidden = 1 AND path LIKE ? ESCAPE '!'",
+                              (re.sub(r"([!%_])", r"!\1", str(picture.with_suffix(""))) + "%",)).fetchall()
+        return [Path(r["path"]) for r in rows
+                if pictures.live_key(r["path"]) == pictures.live_key(str(picture))
+                and Path(r["path"]).stem.casefold() == f"{picture.stem}{HALF}".casefold()]
 
     def _as_photo(self, username: str, sent: str, about: dict, known: str | None) -> str:
         if known:
