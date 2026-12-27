@@ -203,7 +203,7 @@ export function renderPeople() {
   let items = [], hint = "";
   if (pp.tab === "named") {
     items = L.named.filter(p => peopleMatch(p.name, q) || (p.aka || []).some(a => peopleMatch(a, q)));
-    hint = "Everyone named on the videos or photos, in documents, or in a family tree. Open someone to see their faces, videos and photos.";
+    hint = "Everyone named on the videos or photos, in documents, or in a family tree. Open someone to see their videos and photos.";
   } else if (pp.tab === "unknown") {
     items = pp.showSmall ? L.unknown : clear;
     hint = state.user.can_edit
@@ -220,7 +220,7 @@ export function renderPeople() {
     : `<button type="button" class="pcard" data-p-name="${esc(p.name)}">
           <span class="pimg"${cropAttr(p.cover)}>${p.cover ? "" : `<b>${initial(p.name)}</b>`}</span>
           <span class="pname">${esc(p.name)}${personVisMark(p.visibility)}</span><span class="pmeta">${[bornMark(p), p.videos || !p.photos ? plural(p.videos, "video") : "", p.photos ? plural(p.photos, "photo") : "",
-            p.faces ? plural(p.faces, "face") : ""].filter(Boolean).join(" · ")}</span></button>`;
+            p.faces && !p.videos && !p.photos ? plural(p.faces, "face") : ""].filter(Boolean).join(" · ")}</span></button>`;
   const shown = items.slice(0, pp.limit);
   $("#people-body").innerHTML = `
       <div class="people-tools">

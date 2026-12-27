@@ -2050,7 +2050,27 @@ async function phone(browser) {
   await page.click("#help-more");
   await shown(page, "#labeler");
   check(await page.getAttribute("#tabbar [data-go=me-btn]", "aria-current") === "page", "Help label, under More, does not mark More");
+  await shown(page, "#label-body form h3");
+  const asked = await page.evaluate(() => [document.querySelector("#label-body form").getBoundingClientRect().top, document.querySelector("#tabbar").getBoundingClientRect().top]);
+  check(asked[0] < asked[1] - 60, `the question is below the screen: ${asked}`);
   await page.context().close();
+  step = "on a phone: the tabs of Movies and TV are all in reach, the tree's hint is short";
+  const own = await open(browser, "ben", devices["iPhone 14"]);
+  await own.click("#tabbar [data-go=me-btn]");
+  await own.click("#movies-more");
+  await shown(own, "#movies-find");
+  const out = await own.evaluate(() => [...document.querySelectorAll("#movies-tabs button")].filter(b => {
+    const r = b.getBoundingClientRect();
+    return r.left < 0 || r.right > innerWidth || r.bottom > document.querySelector("#movies-find").getBoundingClientRect().top;
+  }).map(b => b.textContent));
+  check(!out.length, `not in reach: ${out}`);
+  await own.click("#tabbar [data-go=me-btn]");
+  await own.click("#tree-more");
+  await shown(own, "#tree-canvas .tcard");
+  await own.waitForFunction(() => /pinch to zoom/.test(document.querySelector("#tree-msg").textContent));
+  check((await own.textContent("#tree-msg")).length < 80, "the tree's hint covers the tree");
+  await own.waitForFunction(() => !document.querySelector("#tree-msg").textContent);
+  await own.context().close();
 }
 
 // What belongs to someone (the demo gives Walt four photos: two private, one for Guest,

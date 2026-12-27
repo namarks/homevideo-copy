@@ -778,10 +778,13 @@ function renderTree(keepView) {
   $("#tree-names").innerHTML = d.people.filter(p => p.name).map(p => `<option value="${esc(p.name)}">`).join("");
   if (!keepView) viewFocus(); else applyTreeView();
   const fine = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
-  if (!keepView && !tr.sel) $("#tree-msg").textContent = (state.user.can_edit
-    ? "Tap someone to add relatives, fix a link or remove them, or the mark between a couple to say married or divorced. Tap +N to show that person's family."
-    : "Tap +N on a card to show that person's family.") +
-    (fine ? " Drag to move; ⌘ or Ctrl + scroll to zoom; arrow keys, + − and 0 work too." : " Drag to move, pinch to zoom.");
+  if (keepView || tr.sel) return;
+  // (On a phone in a few words, for a few seconds: longer, and it covers the tree.)
+  const says = !fine ? `${state.user.can_edit ? "Tap someone to see or change them. " : ""}Drag to move, pinch to zoom.`
+    : `${state.user.can_edit ? "Tap someone to add relatives, fix a link or remove them, or the mark between a couple to say married or divorced. Tap +N to show that person's family."
+      : "Tap +N on a card to show that person's family."} Drag to move; ⌘ or Ctrl + scroll to zoom; arrow keys, + − and 0 work too.`;
+  $("#tree-msg").textContent = says;
+  if (!fine) setTimeout(() => { if ($("#tree-msg").textContent === says) $("#tree-msg").textContent = ""; }, 6000);
 }
 
 // The trees there are: your own family's, and one for each family nobody has

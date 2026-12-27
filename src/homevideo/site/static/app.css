@@ -1368,7 +1368,10 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
   .fs-order:not([hidden]) { display: block; padding-top: 14px; }
   .fs-order h3 { margin: 0 0 8px; font-size: 16px; font-weight: 400; }
   .lib-bar { display: none; }
+  /* (Three tabs need the whole width: what stands beside them goes under them.) */
+  .scene-bar:has(> .watch-tabs:not([hidden])) { flex-wrap: wrap; }
   .watch-tabs { flex: 1 1 100%; min-width: 0; overflow-x: auto; }
+  .watch-tabs:not([hidden]) ~ #movies-find { flex: 1 1 100%; }
   .watch-tabs ~ .grow { display: none; }
   .watch-tabs button { flex: 1 0 auto; justify-content: center; min-height: 40px; padding: 0 8px; font-size: 14px; }
   .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--panel);

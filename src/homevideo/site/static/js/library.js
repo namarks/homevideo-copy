@@ -460,7 +460,7 @@ function facetList(kind, label, counts, f) {
   return html.join("");
 }
 
-/** How many photos the grid leaves out as clutter, of what is asked for now. */
+/** How many photos were filed as each kind of clutter, of what is asked for now. */
 function clutterCounts(f, text) {
   const counts = new Map(CLUTTER_KEYS.map(k => [k, 0]));
   let photos = 0;
@@ -469,7 +469,7 @@ function clutterCounts(f, text) {
     photos++;
     if (counts.has(s.cls)) counts.set(s.cls, counts.get(s.cls) + 1);
   }
-  return { counts, photos, hidden: CLUTTER_KEYS.filter(k => state.hideCls.has(k)).reduce((t, k) => t + counts.get(k), 0) };
+  return { counts, photos };
 }
 
 // What the grid leaves out by itself, under "More": repeats, screenshots and other
@@ -681,14 +681,14 @@ function nearText() {
   return best ? `Best matches for ${words} first${rest ? `, then ${others}` : ""}` : `Nothing found for ${words}. Showing ${others}`;
 }
 
-// "1,200 videos · 30 hours of tape", and how many photos were left out as clutter.
-function countText(list, f, text) {
+// "1,200 videos · 30 hours of tape"; of three kinds or more only how many there are (the
+// tabs count each, and More under the filters says what is left out).
+function countText(list) {
   if (!list.length) return "";
   if (state.near) return nearText();
+  if (new Set(list.map(typeOf)).size > 2) return `${list.length.toLocaleString()} things`;
   const tape = list.reduce((t, s) => t + (s.duration || 0), 0);
-  const out = list.some(s => itemKind(s) === "photo") && clutterCounts(f, text).hidden;
-  return countWords(list) + (tape ? ` · ${hoursOf(tape)} of tape` : "")
-    + (out ? ` · ${out.toLocaleString()} repeats and other clutter left out` : "");
+  return countWords(list) + (tape ? ` · ${hoursOf(tape)} of tape` : "");
 }
 
 // What the grid is drawn from: groups (a year, a tape) of blocks (one form each). They
@@ -698,7 +698,7 @@ const gr = { groups: [], g: 0, b: 0, i: 0, drawn: 0, io: null };  // (next: grou
 
 export function renderGrid() {
   const all = state.results, { f, text } = activeFilters();
-  $("#count").textContent = state.home ? "" : countText(all, f, text);
+  $("#count").textContent = state.home ? "" : countText(all);
   if (gr.io) gr.io.disconnect();
   state.inside = new Set();
   gr.groups = []; gr.g = gr.b = gr.i = gr.drawn = 0;
