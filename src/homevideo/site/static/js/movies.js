@@ -94,7 +94,7 @@ export function findTitle(words, tv = mv.tv) {
   const there = !$("#movies").hidden && !mv.id && mv.tv === tv;
   mv.tv = tv; mv.q = words; mv.top = 0;
   if (!there) { closeSections("#movies"); open(tv, null, null); syncAddress(); }
-  else if (mv.list) { renderPosters(); $("#movies-body").scrollTop = 0; }
+  else if (mv.list) { drawBar(); renderPosters(); $("#movies-body").scrollTop = 0; }
 }
 
 /** Whether this is what the page shows already (an address being opened asks). */
@@ -141,7 +141,7 @@ function drawBar() {
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   find.placeholder = find.ariaLabel = mv.tv ? "Find a show" : "Find a movie";
-  find.hidden = !!mv.id || !mv.list || rows().length < FIND_FROM && !mv.q;
+  find.hidden = !!mv.id || !mv.list || rows().length < FIND_FROM && !mv.q && document.activeElement !== find;
   if (find.value !== mv.q) find.value = mv.q;
   syncFinder();
 }

@@ -180,7 +180,11 @@ export const hasDiscs = () => !dc.data || dc.data.discs.length > 0;
 /** Only the discs with these words. */
 export function findDisc(words) {
   dc.q = words; dc.open = null; dc.edit = false;
-  if ($("#dc-grid")) renderGrid();
+  if (!$("#dc-grid")) return;
+  renderGrid();
+  const box = $("#dc-find");  // (both boxes hold it: a phone that is turned shows the other one)
+  if (box && box.value !== words) box.value = words;
+  syncFinder();
 }
 
 function renderDiscs() {

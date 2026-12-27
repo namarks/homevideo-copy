@@ -1784,6 +1784,12 @@ async function desktop(browser) {
   check(await page.inputValue("#find") === "", "what was looked for stays in the box on a movie's page");
   await page.locator("#find").pressSequentially("pic");
   await shown(page, '[data-mv="m5"]');
+  // (Turned to a phone's width, the page's own box has the same words.)
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await oneBox(page, "Find a movie");
+  check(await page.inputValue("#movies-find") === "pic", "what is looked for is gone when the window gets narrow");
+  await page.setViewportSize(wide);
   check(await page.inputValue("#find") === "pic", "letters get lost on the way from a movie's page to all of them");
   await at(page, /(^#|&)view=movies$/, "looking for a movie does not lead to all of them");
   await page.goBack();
