@@ -10,6 +10,7 @@ import { fmtDur } from "./library.js";
 import { syncAddress } from "./address.js";
 import { closeSections } from "./nav.js";
 import { syncNav } from "./home.js";
+import { syncFinder } from "./finder.js";
 import { episodeCode, showHtml, sizeOf } from "./shows.js";
 import { ROWS } from "./extras.js";
 import { dropHls, playHls, startWithFilm, streamOf } from "./stream.js";
@@ -28,7 +29,7 @@ export default function init() { for (const run of setup) run(); }
 export const mv = { session: 0, list: null, shows: null, error: null, q: "", tv: false, id: null, data: null,
   play: null, season: null, turn: null, at: null, top: 0, sentAt: 0 };
 
-const FIND_FROM = 13;  // (fewer movies than this are found by looking)
+const FIND_FROM = 13;  // (on a phone, fewer movies than this are found by looking)
 const SAVE_EVERY = 10000;  // ms between two "stopped here" while something plays
 
 /** The menus' entries: only for a login the section is open to. */
@@ -50,7 +51,7 @@ async function open(tv, id, play, season = null) {
   const session = ++mv.session, body = $("#movies-body");
   if (!$("#movies").hidden && !mv.id) mv.top = body.scrollTop;  // (Back finds the posters where they were)
   stopPlaying();
-  if (tv !== mv.tv) { mv.top = 0; mv.q = $("#movies-find").value = ""; }
+  if (tv !== mv.tv) { mv.top = 0; mv.q = ""; }
   openSheet("#movies");
   mv.tv = tv; mv.id = id; mv.season = season;
   syncNav();
@@ -87,6 +88,15 @@ async function open(tv, id, play, season = null) {
   drawBar(); renderPosters();
 }
 
+/** The posters with these words in their names, from wherever one is (a movie's page, or
+ * Discs and requests). */
+export function findTitle(words, tv = mv.tv) {
+  const there = !$("#movies").hidden && !mv.id && mv.tv === tv;
+  mv.tv = tv; mv.q = words; mv.top = 0;
+  if (!there) { closeSections("#movies"); open(tv, null, null); syncAddress(); }
+  else if (mv.list) { drawBar(); renderPosters(); $("#movies-body").scrollTop = 0; }
+}
+
 /** Whether this is what the page shows already (an address being opened asks). */
 export const moviesAt = (tv, id, play) => !$("#movies").hidden && mv.tv === tv && mv.id === id && mv.play === play;
 
@@ -109,7 +119,7 @@ export function showSeason(season) {
 function closeMovies() {
   mv.session++;
   stopPlaying();
-  mv.id = null; mv.season = null; mv.top = 0;
+  mv.id = null; mv.season = null; mv.top = 0; mv.q = "";
   closeSheet("#movies");
   $("#movies-body").innerHTML = "";
   syncAddress();
@@ -131,7 +141,9 @@ function drawBar() {
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   find.placeholder = find.ariaLabel = mv.tv ? "Find a show" : "Find a movie";
-  find.hidden = !!mv.id || !mv.list || rows().length < FIND_FROM;
+  find.hidden = !!mv.id || !mv.list || rows().length < FIND_FROM && !mv.q && document.activeElement !== find;
+  if (find.value !== mv.q) find.value = mv.q;
+  syncFinder();
 }
 
 // ---- the posters -----------------------------------------------------------------
@@ -156,7 +168,7 @@ const showCard = s => card(s, [s.year, sizeOf(s)]);
 const goingCard = s => card(s, isStarted(s.next) ? [episodeCode(s.next), leftOf(s.next)] : [`Next: ${episodeCode(s.next)}`], s.next);
 
 function renderPosters() {
-  const all = rows(), q = all.length < FIND_FROM ? "" : mv.q.trim().toLowerCase();
+  const all = rows(), q = mv.q.trim().toLowerCase();
   const found = all.filter(m => !q || `${m.title} ${m.year || ""}`.toLowerCase().includes(q));
   const going = q ? [] : all.filter(mv.tv ? s => s.progress && s.next : isStarted).sort((a, b) => b.progress.updated_at - a.progress.updated_at).slice(0, 6);
   const grid = (list, one) => `<div class="mv-grid">${list.map(one).join("")}</div>`;
@@ -380,7 +392,7 @@ setup.push(() => {
   $("#movies-more").addEventListener("click", () => { closeSections(); openMovies(); syncAddress(); });
   $("#movies-close").addEventListener("click", closeMovies);
   $("#movies-back").addEventListener("click", () => { open(mv.tv, null, null); syncAddress(); });
-  $("#movies-find").addEventListener("input", ev => { mv.q = ev.target.value; if (mv.list && !mv.id) renderPosters(); });
+  $("#movies-find").addEventListener("input", ev => findTitle(ev.target.value));
   $("#movies-body").addEventListener("click", ev => {
     const t = ev.target.closest("[data-mv],[data-mv-play],[data-mv-stop],[data-mv-todo]");
     if (!t) return;
@@ -398,7 +410,7 @@ setup.push(() => {
     }
   });
   document.addEventListener("keydown", ev => {
-    if (ev.key !== "Escape" || $("#movies").hidden || !mv.play || document.fullscreenElement || !$("#report").hidden) return;
+    if (ev.key !== "Escape" || ev.target.id === "find" || $("#movies").hidden || !mv.play || document.fullscreenElement || !$("#report").hidden) return;
     stopPlaying(); renderPage(); syncAddress();
   });
   // Another tab or app, or the page closing: keep the place while there is time.

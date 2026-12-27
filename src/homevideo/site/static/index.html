@@ -86,6 +86,8 @@
       <div class="search">
         <input id="q" type="search" placeholder="Search a name, a place or a year" autocomplete="off"
                autocapitalize="none" spellcheck="false" aria-label="Search">
+        <!-- In its place where a section can be looked through itself (finder.js). -->
+        <input id="find" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" hidden>
       </div>
       <div class="me" id="me">
         <button type="button" class="me-btn" id="me-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="me-menu">
@@ -432,7 +434,7 @@
   <aside class="tree-side" id="tree-side" hidden aria-label="What the tree still lacks">
     <div class="tside-head"><div class="ptabs tside-tabs" id="tree-side-tabs" role="tablist"></div>
       <span class="muted small" id="tree-side-hint"></span>
-      <input id="tree-side-q" placeholder="Search names" autocomplete="off" aria-label="Search names"></div>
+      <input id="tree-side-q" placeholder="Only these names" autocomplete="off" aria-label="Only these names"></div>
     <div class="tside-list"></div>
   </aside>
   <div class="tree-pop" id="tree-pop" hidden></div>
