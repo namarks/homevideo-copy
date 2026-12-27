@@ -58,7 +58,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import exif
-from .colours import Colours
+from .colours import Colours, colour_of
 from .store import name_key
 
 SIZES = {"thumb": 480, "large": 2048}  # documents and recipes: pages stay readable
@@ -526,6 +526,8 @@ class Photos:
                     self._covers(photo).unlink(missing_ok=True)
                 return None
         self._made[made] = out
+        if size == "thumb" and (colour := colour_of(out)):
+            self.colours.note({photo["id"]: colour})
         return out
 
     def live_clip(self, photo: dict) -> Path | None:

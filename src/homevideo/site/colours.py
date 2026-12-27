@@ -15,12 +15,12 @@ from pathlib import Path
 
 def colour_of(path: Path) -> str | None:
     """The average colour of a picture as three hex digits ("a86"); None if it can't be read."""
-    from PIL import Image
     try:
+        from PIL import Image
         with Image.open(path) as im:
             im.draft("RGB", (32, 32))  # (a JPEG is read small: quick, and all this needs)
             rgb = im.convert("RGB").resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
-    except Exception:  # (a damaged thumbnail has no colour; the page does without)
+    except Exception:  # (a damaged thumbnail, or no Pillow: no colour, and the page does without)
         return None
     return "".join(f"{min(15, round(v / 17)):x}" for v in rgb)
 
