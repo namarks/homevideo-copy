@@ -311,6 +311,13 @@ def test_what_goes_wrong_is_tried_again(cloud, tmp_path, monkeypatch):
     app.icloud.copy("walt")
     me = _get(walt, f"{base}/api/icloud")[1]
     assert len(_seen(walt, base)) == 1 and (me["kept"], me["missing"], me["whole"]) == (1, 1, True)
+    # One that goes wrong every time holds up none that come after it.
+    plan(_photo(tmp_path, 2, "IMG_2.jpg", _jpeg("blue")), _photo(tmp_path, 3, "IMG_3.jpg", _jpeg("green")))
+    put = app.added._put
+    monkeypatch.setattr(app.added, "_put", lambda folder, about: put(folder, about)
+                        if about["name"] != "IMG_2.jpg" else (_ for _ in ()).throw(FileNotFoundError()))
+    app.icloud.copy("walt")
+    assert len(_seen(walt, base)) == 2 and not [p for p in (root / ".sending").iterdir()]
     # Whatever happens, it waits before the next try, and nobody else's turn is lost.
     monkeypatch.setattr(app.icloud, "_one", lambda *a: 1 / 0)
     app.icloud._note("walt", whole=False)
@@ -328,6 +335,30 @@ def test_a_file_damaged_on_the_disk_is_not_kept(cloud, tmp_path, part):
     app.icloud.copy("walt")
     assert _seen(walt, base) == {} and not [p for p in root.rglob("*") if p.is_file()]
     assert _get(walt, f"{base}/api/icloud")[1]["missing"] == 1
+
+
+@needs_ffmpeg
+def test_cut_off_between_the_two_halves(cloud, tmp_path, monkeypatch):
+    app, base, root, plan = cloud
+    walt = _login(base, "walt")
+    plan(_photo(tmp_path, 1, "IMG_1.jpg", _jpeg(), half=_movie(tmp_path)))
+    _sign_in(walt, base)
+    rename = Path.rename
+
+    def cut(self, to):
+        if self.name == "data" and Path(to).name == "IMG_1.jpg":
+            raise OSError("gone")
+        return rename(self, to)
+    monkeypatch.setattr(Path, "rename", cut)
+    app.icloud.copy("walt")
+    assert _seen(walt, base) == {}
+    # What is added meanwhile gets neither the name nor the half, and takes nothing's place.
+    _add(walt, base, "IMG_1.jpeg", _jpeg("blue"), "family")
+    monkeypatch.setattr(Path, "rename", rename)
+    app.icloud.copy("walt")
+    found = {Path(p["path"]).name: bool(p.get("live")) for p in app.photos._build().values() if "family" in p["path"]}
+    assert sorted(found.values()) == [False, True] and not found[next(n for n in found if n.endswith("jpeg"))]
+    assert len([p for p in root.rglob("*") if p.is_file()]) == 3
 
 
 @needs_ffmpeg
@@ -360,6 +391,21 @@ def test_names_that_look_like_a_moving_half(cloud, tmp_path):
              for p in app.photos._build().values() if "family" in p["path"]}
     assert found == {"IMG_1.jpg": "IMG_1_HEVC.MOV", "IMG_1_HEVC (2).jpg": None,
                      "-..-IMG_9_HEVC.jpg": "-..-IMG_9_HEVC.MOV"}
+
+
+@needs_ffmpeg
+def test_turning_a_login_off_stops_its_copy(cloud, tmp_path):
+    app, base, _, plan = cloud
+    _sign_in(_login(base, "walt"), base)
+    plan(_photo(tmp_path, 1, "IMG_1.jpg", _jpeg(), slow=30))
+    copying = threading.Thread(target=app.icloud.copy, args=("walt",))
+    copying.start()
+    while not app.icloud._at_work:
+        time.sleep(0.05)
+    app.store.update_user("walt", disabled=True)
+    app.icloud.leave_out()
+    copying.join(10)
+    assert not copying.is_alive() and not list(app.icloud.root.rglob("session"))
 
 
 def test_never_on_the_familys_storage(cloud, tmp_path):

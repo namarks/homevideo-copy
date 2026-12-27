@@ -217,11 +217,12 @@ class ICloud:
         state = self._state(username)
         if not self.connected(username):
             return {"state": "off", "kept": state.get("kept", 0)}
-        now, last = time.time(), max(state.get(k) or 0 for k in ("ended", "good", "since"))
-        going = self._now if self._now and self._now["by"] == username else None
+        quiet = time.time() - max(state.get(k) or 0 for k in ("ended", "good", "since"))
+        now = self._now
+        going = now if now and now["by"] == username else None
         return {
             "state": "expired" if state.get("expired") else
-                     "stuck" if state.get("full") or now - last > STALE and state.get("wrong") else
+                     "stuck" if state.get("full") or quiet > STALE and state.get("wrong") else
                      "copying" if going else "waiting" if not state.get("whole") else "on",
             "account": masked(state["apple_id"]), "since": state.get("since"), "last": state.get("ended"),
             "protected": state.get("expired") == "protected", "full": bool(state.get("full")),
@@ -349,9 +350,14 @@ class ICloud:
         going.helper.close()
         try:
             with self._letting_go(username):
+                before, session = self._state(username), self._folder(username) / "session"
                 self._note(username, apple_id=going.apple_id, since=time.time(), expired=None, wrong=0,
-                           ended=None, good=None, tried=None, whole=False, total=photos, done=0, full=False)
-                session = self._folder(username) / "session"
+                           ended=None, good=None, tried=None, whole=False, total=photos, done=0, full=False,
+                           protected=0)
+                if session.is_dir() and before.get("apple_id") and not before.get("expired"):
+                    old = going.folder.with_name(f"new-{secrets.token_hex(4)}")  # (`_clean` knows these)
+                    session.rename(old)
+                    threading.Thread(target=self._sign_out, args=(old, before["apple_id"]), daemon=True).start()
                 shutil.rmtree(session, ignore_errors=True)
                 going.folder.rename(session)
         except BaseException:
@@ -384,23 +390,28 @@ class ICloud:
         with self._letting_go(username):
             state = self._state(username)
             session = self._folder(username) / "session"
-            try:
-                if session.is_dir() and state.get("apple_id"):
-                    with contextlib.suppress(Ended, OSError):
-                        helper = Helper(self.python, {"do": "out", "folder": str(session),
-                                                      "apple_id": state["apple_id"]})
-                        try:
-                            told = helper.hear(45).get("done") is True
-                        finally:
-                            helper.close(now=True)
-            finally:
-                shutil.rmtree(session, ignore_errors=True)
+            if session.is_dir():
+                told = self._sign_out(session, state.get("apple_id"))
             if session.exists():
                 raise OSError("the sign-in could not be deleted")
             if state:
                 self._note(username, apple_id=None, since=None, expired=None, ended=None, good=None,
                            tried=None, whole=False, total=0, done=0)
         return {"told": told}
+
+    def _sign_out(self, session: Path, apple_id: str | None) -> bool:
+        """Ended at Apple, if Apple can be reached, and deleted here in any case."""
+        try:
+            with contextlib.suppress(Ended, OSError):
+                if apple_id:
+                    helper = Helper(self.python, {"do": "out", "folder": str(session), "apple_id": apple_id})
+                    try:
+                        return helper.hear(45).get("done") is True
+                    finally:
+                        helper.close(now=True)
+            return False
+        finally:
+            shutil.rmtree(session, ignore_errors=True)
 
     def _person(self, username: str) -> threading.Lock:
         with self._guard:
@@ -427,10 +438,10 @@ class ICloud:
     def keep_copying(self) -> None:
         """In the background for as long as the site runs."""
         self._clean()
+        threading.Thread(target=self._keep_out, daemon=True).start()
         while True:
             time.sleep(60)
             try:
-                self.leave_out()
                 username = self.due()
                 if username:
                     self.copy(username)
@@ -452,6 +463,15 @@ class ICloud:
                 shutil.rmtree(session, ignore_errors=True)
         with contextlib.suppress(OSError):
             self.added.forget_brought()
+
+    def _keep_out(self) -> None:
+        """Apart from the copying, which it stops: a turn takes hours."""
+        while True:
+            try:
+                self.leave_out()
+            except Exception as exc:
+                print(f"icloud: {type(exc).__name__}", flush=True)
+            time.sleep(60)
 
     def leave_out(self) -> None:
         """Who may not have this any more, or can't sign in here, can't disconnect it either:
@@ -512,10 +532,10 @@ class ICloud:
             except Ended as exc:
                 if self._wanted.get(username):  # (stopped for who is about to replace or delete it)
                     return
-                wrong = state.get("wrong", 0) + 1
-                self._note(username, wrong=wrong)
-                # (Apple turns people away for a moment too, in the same words.)
-                if exc.why == "expired" or (exc.why == "protected" and wrong >= 3):
+                # (Apple turns people away for a moment too, in the same words: three times running.)
+                protected = state.get("protected", 0) + 1 if exc.why == "protected" else 0
+                self._note(username, wrong=state.get("wrong", 0) + 1, protected=protected)
+                if exc.why == "expired" or protected >= 3:
                     self._note(username, expired=exc.why)
                 print(f"icloud: a copy stopped: {exc.why if exc.why in WORDS or exc.why == 'expired' else 'apple'}", flush=True)
             except Exception as exc:  # (whatever it is, it waits before it is tried again)
@@ -528,6 +548,7 @@ class ICloud:
     def _turn(self, username: str, state: dict, seen) -> None:
         if not self.added.there():
             raise Refused(AWAY, 503)
+        self.added.catch_up()  # (what was cut off last time, before it is asked for again)
         started, new, lost, listed, ended = time.monotonic(), 0, 0, 0, None
         helper = Helper(self.python, {"do": "photos", "folder": str(self._folder(username) / "session"),
                                       "apple_id": state["apple_id"]})
@@ -553,7 +574,7 @@ class ICloud:
                     raise Ended("away")
                 self._now["done"] += 1
                 helper.tell({"next": True})
-            self._note(username, wrong=0, full=False, good=time.time(),
+            self._note(username, wrong=0, protected=0, full=False, good=time.time(),
                        **({"ended": ended, "whole": True, "unlisted": max(0, total - listed)} if ended else {}))
         finally:
             helper.close()
@@ -580,7 +601,7 @@ class ICloud:
             # given up by the helper itself.)
             answer = helper.hear(86400)
             if answer.get("lost") == "disk":
-                raise OSError("the storage can't be written to")
+                raise Refused(AWAY, 503)
             return answer.get("got")
         name = str(photo["name"])
         try:
@@ -589,6 +610,10 @@ class ICloud:
                                     int(photo.get("motion") or 0), sure=(missed[0] if missed else 0) >= LOOKS - 1)
         except Refused as exc:
             if exc.status in (503, 507):  # (nowhere to put it: no fault of the photo's)
+                raise
+            said = {"lost": "refused"}
+        except (OSError, sqlite3.Error):  # (this one, or everything: twenty in a row end the turn)
+            if not self.added.there():
                 raise
             said = {"lost": "refused"}
         if "lost" in said:

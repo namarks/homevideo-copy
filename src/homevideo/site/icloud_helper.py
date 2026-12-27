@@ -265,6 +265,8 @@ def fetch(api, photo, version, to: str) -> dict:
             if inside:
                 pieces.append([inside, piece.hexdigest()])
             if size == version.size:
+                with contextlib.suppress(OSError):  # (like the family's other files; the sign-in isn't)
+                    os.chmod(to, 0o644)
                 return {"got": {"size": size, "head": head.hexdigest(), "pieces": pieces}}
             why = "size"
         except OSError as exc:

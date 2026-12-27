@@ -405,7 +405,12 @@ class Added:
                     if getattr(exc, "status", 0) != 415:
                         raise
                     return {"lost": "look"}
-        self._aside(username, folder)
+        try:
+            self._aside(username, folder)
+        except BaseException:
+            with contextlib.suppress(Refused, OSError):
+                self.cancel(username, sent)
+            raise
         return {"aside": True}
 
     def _aside(self, username: str, folder: Path) -> None:
@@ -671,6 +676,9 @@ class Added:
         place = self.root / re.sub(r"^\.", "_", about["by"]) / sub
         with self._naming:
             place.mkdir(parents=True, exist_ok=True)
+            waiting = folder / "motion"
+            if about.get("half") and Path(about["half"]).exists() and not waiting.exists():
+                Path(about["half"]).rename(waiting)  # (cut off between the two: chosen again together)
             stem, ext = os.path.splitext(about["name"])
             taken = {p.name.casefold() for p in place.iterdir()}
             # A picture and its moving half find each other by name, so no other picture may
@@ -689,39 +697,39 @@ class Added:
                 n += 1
                 name = f"{stem} ({n}){ext}"
             about = {**about, "place": str(place / name)}
+            if "motion" in about:
+                about["half"] = str(half_name(place / name, about["motion"]))
             self._write(folder, about)
+            # (The half first: from then on nothing else takes a name that goes with it.)
+            if "motion" in about:
+                waiting.rename(about["half"])
             (folder / "data").rename(place / name)
         return about
 
     def _half(self, folder: Path, about: dict, key: str | None = None) -> None:
-        """The moving half of a Live Photo beside its picture (``key``: of one that was here
-        already), listed as hidden: it is only ever seen through the picture, by whoever may
-        see that. So one that was here and is shared doesn't get it: its owner shared a still."""
+        """The moving half of a Live Photo beside its picture (`_put` placed both; ``key``: a
+        picture that was here already), listed as hidden: it is only ever seen through the
+        picture, by whoever may see that. So one that was here and is shared doesn't get it:
+        its owner shared a still."""
         if "motion" not in about:
             return
         if key is None:
-            picture = Path(about["place"])
+            half = Path(about["half"])
         else:
             files = self._files(key) if key.startswith("photo:") else None
-            if not files:
+            if not files or not (folder / "motion").exists() or self._half_of(files[0]):
                 return
-            picture = files[0]
-            if self._half_of(picture):  # (it has one)
-                return
-            if (self.store.visibility().get(key) or {}).get("level", "private") != "private":
+            picture, half = files[0], half_name(files[0], about["motion"])
+            alone = (self.store.visibility().get(key) or {}).get("level", "private") == "private"
+            if alone:
+                with self._naming:
+                    alone = picture.exists() and not any(
+                        _pair(p.name) == _pair(picture.name) and p.name != picture.name
+                        for p in picture.parent.iterdir())
+                    if alone:
+                        (folder / "motion").rename(half)
+            if not alone:  # (shared, moved, or another file has its name)
                 return self._spare(about["by"], folder, about)
-        half = half_name(picture, about["motion"])
-        if (folder / "motion").exists():
-            with self._naming:
-                alone = not any(_pair(p.name) == _pair(picture.name) and p.name != picture.name
-                                for p in picture.parent.iterdir())
-                if key is None or alone:
-                    (folder / "motion").rename(half)
-            if key is not None and not alone:  # (another file has its name)
-                return self._spare(about["by"], folder, about)
-        elif key is not None or not half.exists():
-            return
-        # (Also when the site stopped between the two.)
         with self.faces.connect(write=True) as db:
             self.faces.media_id(db, str(half), kind="video", library="Live Photos", hidden=1)
 
