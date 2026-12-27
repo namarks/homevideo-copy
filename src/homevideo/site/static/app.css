@@ -167,7 +167,7 @@ body.has-hero .homepage > h1 { position: absolute; width: 1px; height: 1px; over
 .top-hello, .q-open { display: none; }
 body.at-home.has-hero .top { margin-bottom: calc(-1 * var(--top-h, 62px)); }
 body.at-home.has-hero:not(.hero-past, .in-section, .searching) .top { border-color: transparent; backdrop-filter: none; color: #fff;
-  background: linear-gradient(rgba(0,0,0,.5), transparent); }
+  background: linear-gradient(rgba(0,0,0,.5), transparent) border-box; }
 body.at-home.has-hero:not(.hero-past, .in-section, .searching) .search input:not(:focus) { border-color: transparent; background: rgba(20,16,12,.55); color: #fff; }
 body.at-home.has-hero:not(.hero-past, .in-section, .searching) .search input:not(:focus)::placeholder { color: rgba(255,255,255,.88); }
 body.at-home.has-hero:not(.hero-past, .in-section, .searching) .me-btn { color: #fff; }
@@ -1404,7 +1404,7 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
   .hero.tall .hero-back { display: none; }
   .hero-cap { padding: 80px 16px 18px; }
   .hero-cap small { font-size: 15px; }
-  .hero-cap h2 { margin: 3px 0 14px; }
+  .hero-cap h2 { margin: 3px 0 14px; font-size: 26px; }
   /* The greeting, the search as a button, and who is signed in, over the picture. */
   body.at-home.has-hero .top-brand { display: none; }
   body.at-home.has-hero .top-hello { display: block; flex: 1; min-width: 0; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -23,9 +23,10 @@ export function listOf(words) {
 }
 
 /** Of what happened on this day (``onThisDay``'s list), the few to lead with, from
- * different years while there are: a family video first, then pictures with people. */
-export function leadsOf(list, most = 3) {
-  const worth = x => (itemKind(x) === "video" ? 8 : 0) + (x.people.length ? 4 : 0) + (x.caption || x.title ? 2 : 0) + (wide(x) ? 1 : 0);
+ * different years while there are: a family video first, then pictures with people.
+ * (``upright``: for a phone, whose large picture is higher than it is wide.) */
+export function leadsOf(list, most = 3, upright = false) {
+  const worth = x => (itemKind(x) === "video" ? 8 : 0) + (x.people.length ? 4 : 0) + (x.caption || x.title ? 2 : 0) + (wide(x) !== upright ? 1 : 0);
   const left = list.filter(x => itemKind(x) === "video" || itemKind(x) === "photo")
     .map((x, i) => [x, worth(x), i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(([x]) => x);
   const out = [], years = new Set();

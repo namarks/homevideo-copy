@@ -68,11 +68,11 @@ function picOf(x, size = "thumb") {
 const picture = (x, size) => `<img loading="lazy" decoding="async" src="${picOf(x, size)}" alt="" data-drop-broken>`;
 
 // What Home opens on: one large picture to play or look through, from this day in past years
-// (or the days around it; from any time when nothing is). { html: "" } for an empty library.
+// (or the days around it; from any time when nothing is). Nothing for an empty library.
 function heroHtml(all, today) {
   // (Of what makes a picture here: a letter of this day must not hide the photos around it.)
   const day = onThisDay(all.filter(x => ["video", "photo"].includes(itemKind(x))), today, Infinity, Infinity);
-  let x = leadsOf(day.list, 1)[0];
+  let x = leadsOf(day.list, 1, window.innerWidth <= 640)[0];
   // (Not before the photos are here, unless a video of this day leads whatever they are:
   // the picture would change under a finger.)
   if (!(x && day.exact && itemKind(x) === "video") && state.photosOn && state.itemsSettled === undefined && !state.items.length)
