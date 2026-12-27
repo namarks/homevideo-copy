@@ -60,6 +60,9 @@ class Photos:
             if name and not self.photo_shows(photo, name):
                 continue
             out.append(self.photo_seen(photo))
+        said = self.store.photo_dates()
+        if said and any(p["id"] in said for p in out):  # (the catalog goes by what the photos say)
+            out.sort(key=lambda p: (self.photo_when(p)["date"] or "", p["id"]), reverse=True)
         return out
 
     def photo_shows(self, photo: dict, name: str) -> bool:
@@ -75,9 +78,19 @@ class Photos:
         faces = self.seen_faces(photo["faces"])
         return photo if len(faces) == len(photo["faces"]) else {**photo, "faces": faces}
 
+    def photo_when(self, photo: dict) -> dict:
+        """When a photo is from: what the family said of it, else what it says itself."""
+        said = self.store.photo_dates().get(photo["id"])
+        if said is None:
+            return {"date": photo.get("taken_at")}
+        return {"date": said[0]} | ({"approximate": True} if said[1] else {})
+
     def photo_brief(self, photo: dict) -> dict:
-        out = {"id": photo["id"], "taken_at": photo["taken_at"], "w": photo["w"],
+        when = self.photo_when(photo)
+        out = {"id": photo["id"], "taken_at": when["date"], "w": photo["w"],
                "h": photo["h"]}
+        if when.get("approximate"):
+            out["approximate"] = True
         if photo.get("live"):
             out["live"] = True
         if photo.get("clip"):  # a video from a phone or camera, not a picture
@@ -294,6 +307,9 @@ class Photos:
         out.setdefault("h", photo.get("h"))
         # (``caption`` is what the file itself says; this is what the family wrote.)
         out["family_caption"] = self.store.photo_captions().get(media_id, "")
+        said = self.store.photo_dates().get(media_id)
+        if said is not None:  # (``taken`` is what the file says)
+            out["when"] = {"date": said[0], "approximate": said[1]}
         out["title"] = self.photo_title(media_id) or ""
         out["library"] = photo.get("library") if admin else None
         out["live"] = bool(photo.get("live"))

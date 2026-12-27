@@ -41,6 +41,7 @@ import tapecutInit from "./tapecut.js";
 import motionInit from "./motion.js";
 import suggestInit from "./suggest.js";
 import whoamiInit from "./whoami.js";
+import whenInit from "./when.js";
 
 // Every file is loaded: now each does its setup, in the order of the page.
 for (const init of [
@@ -48,7 +49,7 @@ for (const init of [
   addressInit, eventsInit, helpInit, accountInit, peopleInit, treeInit,
   photosInit, documentsInit, navInit, captionsInit, albumsInit, homeInit, mapInit, filtersInit,
   extrasInit, moviesInit, showsInit, uploadsInit, discsInit, manageInit, shareInit, mineInit, addInit, deletedInit, explainInit,
-  tapeInit, tapecutInit, motionInit, suggestInit, whoamiInit,
+  tapeInit, tapecutInit, motionInit, suggestInit, whoamiInit, whenInit,
 ]) init();
 
 const welcome = new URLSearchParams(location.hash.slice(1)).get("welcome");

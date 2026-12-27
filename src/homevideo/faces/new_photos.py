@@ -175,8 +175,9 @@ DATE_TAGS = ("DateTimeOriginal", "SubSecDateTimeOriginal", "CreationDate", "Crea
              "MediaCreateDate", "ModifyDate")
 
 
-def dates_taken(paths: list[str], exiftool: str | None = None) -> dict[str, str]:
-    """path -> ISO local date taken, from exiftool (batches of 200), else file mtime."""
+def dates_taken(paths: list[str], exiftool: str | None = None, guess: bool = True) -> dict[str, str]:
+    """path -> ISO local date taken, from exiftool (batches of 200), else file mtime
+    (not ``guess``: only what the file itself says)."""
     out: dict[str, str] = {}
     tool = exiftool or shutil.which("exiftool")
     if tool:
@@ -195,7 +196,7 @@ def dates_taken(paths: list[str], exiftool: str | None = None) -> dict[str, str]
                     if iso:
                         out[row.get("SourceFile")] = iso
                         break
-    for p in paths:
+    for p in paths if guess else ():
         if p not in out:
             try:
                 out[p] = dt.datetime.fromtimestamp(os.stat(p).st_mtime).strftime(

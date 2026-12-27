@@ -2425,6 +2425,15 @@ async function addThings(browser) {
   await page.click("#add [data-add=send]");
   await shown(page, '#add h2:text("1 photo and 1 document added")');
   await shown(page, '#add .who-line.private:has-text("Private: only you and Ben")');
+  // Neither says when it is from: asked while they are looking, and said once for both.
+  await page.fill("#add-when input[name=date]", "long ago");
+  await page.click("#add-when button");
+  await shown(page, '#add-when-msg:has-text("A year is enough")');
+  await page.fill("#add-when input[name=date]", "about 1978");
+  await page.click("#add-when button");
+  await shown(page, '#add .who-line:has-text("with about 1978 now")');
+  const dated = await page.evaluate(async () => (await (await fetch("/api/items")).json()).items.filter(i => String(i.date) === "1978" && i.approximate).map(i => i.kind).sort().join());
+  check(dated === "document,photo", `dated by hand: ${dated}`);
   await page.click("#add [data-add=see]");
   await gone(page, "#add");
   await shown(page, '#mine-head.private :text("Only you and Ben see these")');

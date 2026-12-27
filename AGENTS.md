@@ -541,6 +541,12 @@ face-given name any more (corrected, "Not X", Undo), it leaves People again.
 Names typed into People by hand are never removed this way, and a
 face-given name someone takes off People by hand stops being face-given. Undo: your own
 changes, or any for admins.
+A photo that doesn't know when it is from (a scan of an old print, or one dated by its
+scanner) is dated by the family: `POST /api/photo/<id>/date` keeps it in site.db
+(`photo_dates`, a row per change; faces.db and the file stay as they are) and
+`App.photo_when` gives it wherever a photo's date is sent. The page asks where they are
+looking at it: on the photo's details, and once for everything just added (`whenAsk` in
+static/js/add.js).
 The People page is a family album (`familyAlbum` in static/js/tree.js): the closest to
 whoever is signed in first and large, each with what they are to them (`kinSays`), then
 their brothers' and sisters' families, each parent's side, a partner's family, and who is

@@ -48,7 +48,7 @@ class Items:
             who = self.people_index()
             for p in self.visible_photos():
                 row = {"key": f"photo:{p['id']}", "kind": "photo", "id": p["id"],
-                       "date": p["taken_at"], "w": p["w"], "h": p["h"],
+                       **self.photo_when(p), "w": p["w"], "h": p["h"],
                        "people": list(dict.fromkeys(
                            f["name"] for f in p["faces"] if f["name"] and (admin or f["locked"])))}
                 row["people_ids"] = self.person_ids(row["people"], who)

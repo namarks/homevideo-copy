@@ -9,8 +9,9 @@ import { cropFace } from "./cast.js";
 import { fmtDur, refresh, renderGrid, shortName, thumbUrl, uniqueNames } from "./library.js";
 import { syncAddress } from "./address.js";
 import { closeSheet, openSheet } from "./account.js";
-import { initial, openPeople, plural, pp } from "./people.js";
+import { fmtPartial, initial, openPeople, plural, pp } from "./people.js";
 import { paintWords, words, wordsHtml } from "./captions.js";
+import { whenHtml } from "./when.js";
 import { albumHtml, collectHtml, favHtml, stackDoor, stacksWith } from "./albums.js";
 import { secondScans } from "./stacks.js";
 import { MINE, isMine, onlySee, ownerName } from "./owners.js";
@@ -185,6 +186,8 @@ export function recipeUrl(s, size) { return `/media/recipe/${encodeURIComponent(
 const photoUrl = (p, size = "thumb") => `/media/photo/${p.mid || p.id}/${size}${coverAt(p)}`;
 const photoDate = p => {
   if (!p.taken_at) return "";
+  // (Said by the family: a year, a month or a day, and maybe only about right.)
+  if (p.taken_at.length <= 10) return (p.approximate ? "about " : "") + fmtPartial(p.taken_at);
   const d = new Date(p.taken_at);
   return isNaN(d) ? p.taken_at.slice(0, 10) : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 };
@@ -899,6 +902,9 @@ function setInfoOpen(open) {
   renderPhotoInfo(p);
 }
 
+/** The details of the photo on screen, drawn again. */
+export function paintInfo() { return renderPhotoInfo(ph.view && ph.view.list[ph.view.index]); }
+
 async function renderPhotoInfo(p) {
   const show = pvInfo.open && p && !APART_KINDS.includes(p.kind);  // photos only
   $("#photo-view").classList.toggle("info-open", !!show);
@@ -960,7 +966,7 @@ function fmtTaken(iso) {
 function photoInfoHtml(info, p) {
   const out = [];
   const taken = fmtTaken(info.taken) || fmtTaken(p.taken_at);
-  if (taken) out.push(`<h3>Taken</h3><p>${esc(taken.day)}</p><p class="muted">${esc(taken.time)}</p>`);
+  out.push(whenHtml(info, p, taken ? `<p>${esc(taken.day)}</p><p class="muted">${esc(taken.time)}</p>` : ""));
   if (info.gps) {
     const { lat, lon } = info.gps;
     const near = info.place ? (info.place.km > 3 ? `Near ${info.place.name}` : info.place.name) : "";

@@ -69,6 +69,8 @@ Routes (all but the login page and static files need a signed-in session):
                                     &look=TEXT: the photos that look like it (--looks)
     GET  /api/collections           this login's favourites and the albums (item keys it may see)
     POST /api/photo/<id>/caption    editors: {caption}: what the family says under a photo
+    POST /api/photo/<id>/date       editors: {date, approximate}: when a photo is from (YYYY, YYYY-MM
+                                    or YYYY-MM-DD; empty: what the photo itself says)
     POST /api/favorites             {item, on}: mark an item (any login; theirs alone)
     POST /api/albums                editors: {title, description, items}: a new album
     POST /api/albums/<n>            editors: {add, remove}; its maker or an admin: {title,
@@ -810,6 +812,24 @@ class Routes:
             except ValueError as exc:
                 return self.error(400, str(exc))
             return self.send_json({"id": int(parts[2]), "caption": caption})
+        if (method == "POST" and len(parts) == 4 and parts[:2] == ["api", "photo"]
+            and parts[2].isdigit() and parts[3] == "date"):
+            # When it is from, for a photo that doesn't know it: like its caption.
+            if not user["can_edit"]:
+                return self.error(403, "this login cannot edit")
+            data = self.read_json()
+            if data is None:
+                return
+            photo = self.app.photo_for(int(parts[2]))
+            if photo is None:
+                return self.error(404, "not found")
+            try:
+                self.app.store.set_photo_date(photo["id"], data.get("date"), bool(data.get("approximate")),
+                                              user["username"])
+            except ValueError as exc:
+                return self.error(400, str(exc))
+            return self.send_json({"id": photo["id"], "approximate": False, **self.app.photo_when(photo),
+                                   "said": photo["id"] in self.app.store.photo_dates()})
         if (method == "POST" and len(parts) == 4 and parts[:2] == ["api", "photo"]
             and parts[2].isdigit() and parts[3] == "faces"):
             if not user["can_edit"]:

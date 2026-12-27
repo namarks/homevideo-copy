@@ -445,16 +445,18 @@ class Added:
     # ---- into the library --------------------------------------------------------
 
     def finish(self, username: str, sent: str, data: dict | None = None) -> dict:
-        """Everything is here: {key, again: whether they had it already}. Asked twice
-        (an answer got lost), the second one hears the same. ``data``: {pieces, level,
-        logins}: the SHA-256 of all the pieces' own (hex, one a line), so that what is
-        here is what this sender has, and who may see it."""
+        """Everything is here: {key, again: whether they had it already, dated: whether it
+        says itself when it is from (a photo that doesn't goes by its file's date, which
+        for an old print is when it was scanned)}. Asked twice (an answer got lost), the
+        second one hears the same. ``data``: {pieces, level, logins}: the SHA-256 of all
+        the pieces' own (hex, one a line), so that what is here is what this sender has,
+        and who may see it."""
         with self._lock(sent):
             known = self.store.added_as(username, sent)
             # (Its folder is the last thing to go: one that is still there means that
             # the site stopped before everyone was told, and that is done again.)
             if known and "place" not in self._about(self.root / SENDING / sent):
-                return {"key": known, "again": False}
+                return {"key": known, "again": False, "dated": self._dated(username, known)}
             folder, about = self._find(username, sent)
             if data and data.get("pieces") is not None:
                 here = "\n".join(digest for _, digest in self._sums(folder))
@@ -479,7 +481,19 @@ class Added:
                 key = (self._as_document if about["kind"] == "document" else self._as_photo)(
                     username, sent, about, known)
                 shutil.rmtree(folder, ignore_errors=True)
-        return {"key": key, "again": False}
+        return {"key": key, "again": False, "dated": self._dated(username, key, about)}
+
+    def _dated(self, username: str, key: str, about: dict | None = None) -> bool:
+        """Whether an added file says itself when it is from (``about``: what was seen as
+        it came; without it, the file in its place is asked again)."""
+        what, _, num = key.partition(":")
+        if what == "doc":
+            return date_from(self.store.added_names(username).get(key, ""))[0] is not None
+        if about and "dated" in about:
+            return about["dated"]
+        with self.faces.connect() as db:
+            row = db.execute("SELECT path FROM media WHERE id = ?", (int(num),)).fetchone()
+        return bool(row and dates_taken([row["path"]], guess=False).get(row["path"]))
 
     def _read_back(self, folder: Path, about: dict) -> str:
         """The whole file's SHA-256, once every piece on the disk is the one that came."""
@@ -523,10 +537,11 @@ class Added:
                     size = said.get("vcodec") and pictures.make_cover(named, out, 1600) and jpeg_size(out)
                 if not size:
                     raise Refused(f"This {'picture' if kind == 'image' else 'video'} can't be opened.", 415)
-            taken = dates_taken([str(named)]).get(str(named))
+            says = dates_taken([str(named)], guess=False).get(str(named))
+            taken = says or dates_taken([str(named)]).get(str(named))
         finally:
             named.rename(data)
-        return {"kind": kind, "taken": taken, "w": size[0], "h": size[1]}
+        return {"kind": kind, "taken": taken, "dated": bool(says), "w": size[0], "h": size[1]}
 
     def _place(self, path: Path) -> str:
         return path.relative_to(self.root).as_posix()

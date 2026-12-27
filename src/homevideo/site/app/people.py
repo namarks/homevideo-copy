@@ -365,9 +365,9 @@ class People:
                     and not f.get("off")):
                     px = self._px(f["box"], photo.get("w"), photo.get("h"))
                     rows.append(((bool(f["locked"]), min(px, self.PHOTO_FACE_CAP),
-                                  str(photo.get("taken_at") or "")),
+                                  str(self.photo_when(photo)["date"] or "")),
                                  {"face": f["id"], "cover": self._photo_face_cover(photo, f),
-                                  "on": "photo", "when": str(photo.get("taken_at") or "")[:10]},
+                                  "on": "photo", "when": str(self.photo_when(photo)["date"] or "")[:10]},
                                  f"photo:{photo['id']}"))
         order = self.family_view()["order"]
         for f in self.family_view()["faces"]:
@@ -441,7 +441,7 @@ class People:
         return {"id": f["id"], "box": [round(v, 4) for v in f["box"]], "name": None,
                 "source": None, "locked": bool(f["locked"]), "drawn": False,
                 "frame_ms": None, "scene": None, "still": None, "photo": photo["id"],
-                "taken_at": photo.get("taken_at"), "clip": bool(photo.get("clip")),
+                "taken_at": self.photo_when(photo)["date"], "clip": bool(photo.get("clip")),
                 "crop": None if f.get("off") else self._photo_face_cover(photo, f)}
 
     def people_payload(self) -> dict:
