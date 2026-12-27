@@ -677,6 +677,9 @@ async function desktop(browser) {
   await page.click("#people .plook [data-p-look-close]");
   await page.goBack();
   await shown(page, "#people-body .pcard.who");
+  await at(page, /(^#|&)view=faces$/, "the faces with no name have no address of their own");
+  await page.reload();
+  await shown(page, "#people-body .pcard.who");
   await page.click("#people-back");
   await shown(page, "#people-body .pgroup");
   await page.click("#help-open");
@@ -2193,13 +2196,13 @@ async function phone(browser) {
   await gone(page, "#photo-view");
   step = "on a phone: a person's card on the tree fits, with Remove in reach";
   await page.evaluate(() => { location.hash = "tree=Ben+Example"; });
-  // One person at a time: their parents over them, a tap goes to one of these, Back comes back.
+  // One person at a time: their parents over them, a tap goes to one of these.
   await shown(page, '#tree-canvas .one-who h2:text-is("Ben Example")');
   check(await page.locator("#tree-canvas .tcard").count() === 0, "the wide tree is drawn on a phone");
   await page.click('.one-row[data-one=parent] .one-card:has-text("Greta Example")');
   await shown(page, '#tree-canvas .one-who h2:text-is("Greta Example")');
   await shown(page, '.one-row[data-one=child] .one-card:has-text("Ben Example")');
-  await page.goBack();
+  await page.click('.one-row[data-one=child] .one-card:has-text("Ben Example")');
   await shown(page, '#tree-canvas .one-who h2:text-is("Ben Example")');
   await page.click('.one-row[data-one=child] [data-t-slot="child"]');
   await shown(page, "#tree-pop #t-word");

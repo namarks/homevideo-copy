@@ -1036,7 +1036,9 @@ export async function openTree(name) {
   if ($("#tree").hidden) return;  // closed meanwhile
   // Asked for again meanwhile, someone else chosen, or drawn around them
   // already: only the fresh tree is new.
-  if (had || session !== tr.session || taps !== inputs) renderTree(true); else around();
+  // (Not under a card somebody opened meanwhile: then when that closes.)
+  if (had && !$("#tree-pop").hidden) tr.redrawLater = true;
+  else if (had || session !== tr.session || taps !== inputs) renderTree(true); else around();
   syncAddress();
 }
 
@@ -1123,7 +1125,7 @@ function addPopFor(id, rel) {
         <label>Their name ${pickHtml("t-name", "First and last name")}</label>
         <label>${esc(p.name)}'s <select id="t-word">${options(ADD_WORDS[rel], "")}</select></label>
         ${rel === "child" && partners.length ? `<label class="t-with">Other parent <select id="t-with">${partners.map(q =>
-          `<option value="${esc(q.name)}">${esc(q.name)}</option>`).join("")}<option value="">someone else, or not known</option></select></label>` : ""}
+          `<option value="${esc(q.name)}"${partners.length === 1 ? " selected" : ""}>${esc(q.name)}</option>`).join("")}<option value=""${partners.length === 1 ? "" : " selected"}>someone else, or not known</option></select></label>` : ""}
         <label>Born, if you know <input id="t-new-born" placeholder="A year is enough" autocomplete="off" inputmode="numeric"></label>
         ${["parent", "child"].includes(rel) ? `<label class="t-how">By birth, or not <select id="t-how"><option value="">by birth, or not said</option>
           <option value="adopted">adopted</option><option value="step">step</option><option value="foster">foster</option></select></label>` : ""}
