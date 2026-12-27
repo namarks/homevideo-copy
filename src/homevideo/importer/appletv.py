@@ -184,6 +184,18 @@ def plan_again(info: dict) -> dict:
     return p
 
 
+def text_names(p: dict) -> dict[int, str]:
+    """The names that a plan's text subtitles have already. (ffmpeg's own word for all of them isn't one.)"""
+    called = {s["index"]: (s.get("tags") or {}).get("handler_name") for s in p["text_subs"]}
+    return {index: name for index, name in called.items() if name and name != "SubtitleHandler"}
+
+
+def shown_to_all(s: dict, name: str = "") -> bool:
+    """Whether text subtitles are the few that everybody sees who hears the film in their language.
+    (An MP4's own mark for it doesn't come back from ffprobe, so the name that went in with it counts.)"""
+    return bool((s.get("disposition") or {}).get("forced")) or "(forced)" in name
+
+
 def save_image_subs(video: Path, p: dict, item_name: str) -> list[Path]:
     """Copy image subtitle tracks out before the MKV goes away. Raises if that fails."""
     args, outs = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video)], []
@@ -301,12 +313,13 @@ def ffmpeg_args(video: Path, p: dict, out: Path) -> list[str]:
                  f"-disposition:s:{out_s}", "forced" if t.forced else "hearing_impaired" if t.sdh else "0"]
         out_s += 1
     for s in p["text_subs"]:
-        if s["index"] in p.get("text_names", {}):
-            args += [f"-metadata:s:s:{out_s}", f"handler_name={p['text_names'][s['index']]}"]
+        name = p.get("text_names", {}).get(s["index"], "")
+        if name:
+            args += [f"-metadata:s:s:{out_s}", f"handler_name={name}"]
         args += ["-map", f"0:{s['index']}", f"-c:s:{out_s}", "mov_text",
-                 f"-disposition:s:{out_s}", "forced" if s.get("disposition", {}).get("forced") else "0"]
+                 f"-disposition:s:{out_s}", "forced" if shown_to_all(s, name) else "hearing_impaired" if " SDH" in name else "0"]
         out_s += 1
-    if p.get("names") or read:  # (room in the index for soundtracks.mark, which takes it out again)
+    if p.get("names") or p.get("text_names") or read:  # (room in the index for soundtracks.mark, which takes it out again)
         args += ["-metadata", "comment=" + "." * 4000]
     args += ["-map_metadata", "0", "-map_chapters", "0", *LAYOUT,
              "-strict", "experimental", "-f", "mp4", str(out)]
