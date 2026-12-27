@@ -2681,6 +2681,15 @@ async function firstVisit(browser) {
   await shown(page, "#homepage .hface");
   await page.waitForLoadState("networkidle");
   check(!await page.locator("#whoami").isVisible(), "who they are is asked again");
+  // Said otherwise from the account sheet; Back leaves the question.
+  await page.click("#tabbar [data-go=me-btn]");
+  await page.click("#account-open");
+  await shown(page, '#account-who-is:has-text("you are Nell Example")');
+  await page.click("#account-who-change");
+  await shown(page, "#whoami [data-who-am]");
+  await at(page, /view=who-am-i/, "Which one is you has no address");
+  await page.goBack();
+  await gone(page, "#whoami");
   await context.close();
 }
 

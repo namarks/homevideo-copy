@@ -13,6 +13,7 @@ import { closeLook, openPeople, pp, renderPeople } from "./people.js";
 import { openTree, tr } from "./tree.js";
 import { closePhotoView, openPhotoView, ph, photoKey } from "./photos.js";
 import { SECTIONS, closeSections, openSection } from "./nav.js";
+import { askWho } from "./whoami.js";
 import { besides, closePick, col, openPick } from "./albums.js";
 import { mp, setMapView } from "./map.js";
 import { closeWho, openWho, wh } from "./mine.js";
@@ -107,7 +108,8 @@ function viewParams(p) {
     if (p.has("person") && addr.load.want.has("pid")) p.set("pid", addr.load.want.get("pid"));
     return;
   }
-  if (!$("#changes").hidden) p.set("view", "changes");  // (a sheet over everything else)
+  if (!$("#whoami").hidden) p.set("view", "who-am-i");  // (over everything, like Recent changes)
+  else if (!$("#changes").hidden) p.set("view", "changes");  // (a sheet over everything else)
   else if (!$("#extras").hidden) p.set("view", "extras");
   else if (!$("#admin").hidden) p.set("view", mg.tab);
   else if (!$("#labeler").hidden) p.set("view", "help");
@@ -242,6 +244,8 @@ async function applyView(p, under = null) {
     if (!filters) p.delete("filters");
     setSheet(filters, load.under);
     if (view !== "changes" && !$("#changes").hidden) closeChanges();
+    if (view !== "who-am-i") $("#whoami").hidden = true;
+    else if ($("#whoami").hidden) askWho();  // (drawn once the family tree is here)
     if (view !== "extras" && !$("#extras").hidden) closeExtras();
     const manage = state.user.is_admin && MANAGE_TABS.includes(view);
     if (!manage && !$("#admin").hidden) closeManage();

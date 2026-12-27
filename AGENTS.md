@@ -1425,7 +1425,7 @@ filters and the open video (`scene=`): `view=people`, `person=<name>`, `group=<u
 group id>`, `view=loose`, `view=faces` (the faces with no name yet), `tree=<name>` (the tree drawn around them), `view=help`,
 `item=<kind:id>` (an open photo, document or recipe; `sees=1`: the owner's "Who can see
 this?" about it), `view=changes` (Recent changes),
-`view=add` (adding things of their own), `view=who-sees` (Who can see what),
+`view=add` (adding things of their own), `view=who-am-i` (which person of the family one is), `view=who-sees` (Who can see what),
 `addto=<item key>` or `addto=new` (the album sheet, over whatever else is open),
 `filters=1` (the Filters sheet, over the library: static/js/filters.js. Back or its
 own buttons take that step back and keep what was picked, `backFromFilters`). A person's
