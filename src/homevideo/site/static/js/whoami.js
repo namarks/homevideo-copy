@@ -4,7 +4,7 @@
 import { $, esc, state } from "./core.js";
 import { api } from "./session.js";
 import { closeSheet } from "./account.js";
-import { bornMark, cropAttr, initial, lazyCrops } from "./people.js";
+import { bornMark, cropAttr, initial, lazyCrops, pp, renderPeople } from "./people.js";
 import { tr, treeForPeople } from "./tree.js";
 import { renderHome } from "./home.js";
 import { inputs, syncAddress } from "./address.js";
@@ -70,6 +70,7 @@ async function say(id) {
   if (id == null) return;
   await treeForPeople();
   if (state.home) renderHome();
+  if (!$("#people").hidden && !pp.who && !pp.want && pp.list) renderPeople();  // (its groups and words go by who one is)
 }
 
 /** On the account sheet: who this login is, and a way to say it (again). */
