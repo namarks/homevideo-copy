@@ -39,3 +39,12 @@ def test_a_torn_line_is_passed_over(tmp_path):
     (tmp_path / "colours.txt").write_text("1 abc\n2 a\nnonsense\n3 123\n")
     colours = Colours(tmp_path / "colours.txt")
     assert [colours.get(i) for i in (1, 2, 3)] == ["abc", None, "123"]
+
+
+def test_a_photo_that_is_gone_leaves_no_line(tmp_path):
+    colours = Colours(tmp_path / "colours.txt")
+    colours.note({1: "abc", 2: "123"})
+    colours.forget(1)
+    assert colours.get(1) is None and (tmp_path / "colours.txt").read_text() == "2 123\n"
+    colours.forget(2)
+    assert not list(tmp_path.iterdir())

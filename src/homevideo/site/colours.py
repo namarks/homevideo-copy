@@ -55,6 +55,21 @@ class Colours:
             except OSError:
                 pass  # (known until the server stops)
 
+    def forget(self, media_id: int) -> None:
+        """A photo that is gone for good leaves nothing here either."""
+        with self._lock:
+            if self._of.pop(media_id, None) is None:
+                return
+            try:
+                if not self._of:
+                    self.path.unlink(missing_ok=True)
+                    return
+                part = self.path.with_suffix(".part")
+                part.write_text("".join(f"{m} {c}\n" for m, c in self._of.items()), encoding="ascii")
+                part.replace(self.path)
+            except OSError:
+                pass  # (a line about a photo nobody has any more)
+
     def fill(self, photos, rest: float = 0.004, batch: int = 200) -> int:
         """Work out the ones not known yet, of every photo whose thumbnail is in the
         site's own cache (never a trip to the NAS), a little at a time. How many."""
