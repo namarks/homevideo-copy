@@ -4,7 +4,7 @@
 import { $, esc, state } from "./core.js";
 import { coverAt, itemKind, photoShown } from "./search.js";
 import { refresh, shortName, thumbUrl } from "./library.js";
-import { cropAttr, initial, lazyCrops, pp } from "./people.js";
+import { bornMark, cropAttr, initial, lazyCrops, pp } from "./people.js";
 import { inColour } from "./motion.js";
 import { ideasFor, ideasOf, usualIdeas } from "./ideas.js";
 
@@ -23,7 +23,7 @@ function allIdeas() {
     const list = state.scenes.filter(s => !s.blank).concat(state.items.filter(x => photoShown(x, state.hideCls)));
     // (What someone is called at home finds them too: "Pop".)
     const called = name => Object.entries(state.vocab.aliases || {}).filter(([, n]) => n === name).map(([a]) => a);
-    const who = people ? people.map(p => ({ name: p.name, n: (p.videos || 0) + (p.photos || 0), more: called(p.name), cover: p.cover }))
+    const who = people ? people.map(p => ({ name: p.name, n: (p.videos || 0) + (p.photos || 0), more: called(p.name), cover: p.cover, born: bornMark(p) }))
       : (state.vocab.names || []).map(name => ({ name, n: 1, more: called(name) }));
     known = { byId: state.byId, items: state.items, people, out, ideas: ideasOf(list, who, shortName) };
   }

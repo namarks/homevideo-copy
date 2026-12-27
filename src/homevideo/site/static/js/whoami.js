@@ -4,7 +4,7 @@
 import { $, esc, state } from "./core.js";
 import { api } from "./session.js";
 import { closeSheet } from "./account.js";
-import { cropAttr, initial, lazyCrops } from "./people.js";
+import { bornMark, cropAttr, initial, lazyCrops } from "./people.js";
 import { tr, treeForPeople } from "./tree.js";
 import { renderHome } from "./home.js";
 import { inputs } from "./address.js";
@@ -30,7 +30,7 @@ function candidates(q) {
 function render() {
   const q = $("#whoami-q").value.trim().toLowerCase(), list = candidates(q);
   $("#whoami-list").innerHTML = list.map(p => `<button type="button" class="pcard" data-who-am="${p.id}"><span class="pimg"${cropAttr(p.cover)}>${p.cover ? "" : `<b>${initial(p.name)}</b>`}</span>
-      <span class="pname">${esc(p.name)}</span></button>`).join("") || `<p class="muted">Nobody by that name yet.</p>`;
+      <span class="pname">${esc(p.name)}</span><span class="pmeta">${esc(bornMark({ name: p.name, born: (p.born || "").slice(0, 4) }))}</span></button>`).join("") || `<p class="muted">Nobody by that name yet.</p>`;
   lazyCrops($("#whoami-list"));
 }
 
