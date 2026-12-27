@@ -17,7 +17,7 @@ function coverOf(items) {
 }
 
 /** Everything a search could be about: ``[{kind, label, note, pick, n, cover | person}]``.
- * ``people``: ``[{name, n, more: other words for them, cover}]``. ``pick`` is what choosing it asks for (`FACETS`). */
+ * ``people``: ``[{name, n, more: other words for them, cover, born: "b. 1950"}]``. ``pick`` is what choosing it asks for (`FACETS`). */
 export function ideasOf(items, people, shortName = n => n) {
   const by = kind => {
     const map = new Map();
@@ -27,7 +27,7 @@ export function ideasOf(items, people, shortName = n => n) {
   const about = (kind, says, list, pick, labelOf = v => v) => list.map(([v, l]) =>
     ({ kind, label: labelOf(v), note: `${says} · ${countWords(l)}`, pick: { [pick]: [v] }, n: l.length, cover: coverOf(l), words: wordsOf(v) }));
   return [
-    ...people.map(p => ({ kind: "person", label: p.name, note: "Person", pick: { people: [p.name] }, n: p.n, person: p.cover || null, words: wordsOf([p.name, ...(p.more || [])].join(" ")) })),
+    ...people.map(p => ({ kind: "person", label: p.name, note: ["Person", p.born].filter(Boolean).join(" · "), pick: { people: [p.name] }, n: p.n, person: p.cover || null, words: wordsOf([p.name, ...(p.more || [])].join(" ")) })),
     ...about("place", "Place", by(x => x.area ? [x.area] : []), "areas"),
     ...about("day", "Big days", by(x => x.occasions || []), "occasions"),
     ...outings(items, shortName).map(t => ({ kind: "trip", label: t.title, note: `${t.from === t.to ? "Big day" : "Trip"} · ${spanLabel(t.from, t.to)}`,
