@@ -541,7 +541,12 @@ face-given name any more (corrected, "Not X", Undo), it leaves People again.
 Names typed into People by hand are never removed this way, and a
 face-given name someone takes off People by hand stops being face-given. Undo: your own
 changes, or any for admins.
-The People page (header button "People"; the sidebar shows the eight most-filmed
+The People page is a family album (`familyAlbum` in static/js/tree.js): the closest to
+whoever is signed in first and large, each with what they are to them (`kinSays`), then
+their brothers' and sisters' families, each parent's side, a partner's family, and who is
+no relative last; nobody's videos or photos are counted there. The faces nobody has
+named are a page of their own, reached from its foot and from Help with dates and
+names ("Faces with no name yet"). The People page (header button "People"; the sidebar shows the eight most-filmed
 people, a "Find a person" box and "See all people") lists everyone on the
 family videos: named people, from faces and from People lists typed by hand
 (`GET /api/people`), unnamed look-alike groups (not hidden), and a count of
@@ -719,7 +724,11 @@ lists the direct links (`treeLinks`): Change says what someone really is to them
 link off and the new one on in one batch; the same relation with another `child_kind` only says how
 the child belongs), × takes one off (`remove`; a child taken off one parent stays the other
 parent's child, taking one of a couple off leaves their children with the other). The picked person gets "+ Parent / Partner / Child /
-Sibling" slots under their card; name boxes are a type-ahead over everyone the
+Sibling" slots under their card, each a small form of its own (`addPopFor`: who, "mother",
+"wife"..., and a birth year; `about` in the call keeps what those words say, in the same
+batch as the link). On a phone the tree is one person at a time (`oneHtml`): parents over
+them, partner, children, brothers and sisters under them, a tap goes to one of these, and
+"Whole tree" draws it wide. Name boxes are a type-ahead over everyone the
 site knows (with faces) so an existing person is linked, not duplicated; and
 `GET /api/family` also lists `others`, named people not in the tree yet, and
 `aside`, those someone said are not family (`kind` friend). The "Tree gaps" panel
