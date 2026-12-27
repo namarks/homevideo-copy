@@ -83,8 +83,8 @@ function heroHtml(all, today) {
   if (!x) return "";
   const video = itemKind(x) === "video", ago = today.getFullYear() - x.year, years = `${ago === 1 ? "1 year" : `${ago} years`} ago`;
   const when = !found ? `A memory from ${x.date_label || x.year}` : `${day.exact ? "On this day" : "Around this time of year"}, ${years}`;
-  // What its button goes through: the videos of the day (of each year), or that year's photos.
-  const row = video ? (found ? day.list.filter(y => itemKind(y) === "video") : [x])
+  // What its button goes through: the videos of the day (this one, then those of each year), or that year's photos.
+  const row = video ? [x, ...(found ? day.list.filter(y => itemKind(y) === "video" && y !== x) : [])]
     : (found ? day.list : all).filter(y => itemKind(y) === "photo" && y.year === x.year && (found || String(y.date).slice(0, 10) === String(x.date).slice(0, 10)));
   homeRows.hero = row;
   const who = x.people.slice(0, 3).map(shortName), town = x.area ? x.area.split(",")[0] : "";
