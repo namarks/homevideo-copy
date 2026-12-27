@@ -193,7 +193,7 @@ class Items:
     def can_watch_media(self, user: dict) -> bool:
         """Movies and TV shows, in the apps and (once they are on the page) on the website:
         what an admin said for this login, else whether serve --media-logins has it."""
-        if not (self.media and self.media.enabled):
+        if not self.media:
             return False
         if user.get("can_watch") is not None:
             return bool(user["can_watch"])

@@ -5,8 +5,7 @@ Movies come from TMDB (https://www.themoviedb.org), which wants a free key of on
 product uses the TMDB API but is not endorsed or certified by TMDB." Shows come from
 skyhook.sonarr.tv, by TheTVDB's numbers, which are the ones discs and files go by.
 
-The answers name their fields as Radarr and Sonarr name them (``MediaList`` keeps them so,
-beside what it copied from those two).
+The answers name their fields as Radarr and Sonarr name them (``MediaList`` keeps them so).
 """
 
 from __future__ import annotations

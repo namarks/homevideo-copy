@@ -695,8 +695,8 @@ def make_all(media, streams: Streams, only: list[str] | None = None, window: str
     counts = {"made": 0, "ready": 0, "failed": 0, "left": 0}
     todo = listed()
     with streams.alone():
-        # (an empty library is more likely a mistake, such as a Radarr that was set up
-        # again, than wanted, and these took hours to make)
+        # (an empty library is more likely a mistake, such as a list that was begun again,
+        # than wanted, and these took hours to make)
         if not only and todo and not media.error:
             for item_id in streams.drop_gone({i["id"] for i in todo}):
                 say(f"{item_id}: no longer in the library, its stream is removed")

@@ -1,30 +1,25 @@
 """Movies and TV for the site and the TV app, without Jellyfin.
 
 Every title (names, years, descriptions, posters and the file on disk) is on the
-site's own list (homevideo.site.medialist), or, without one, known to Radarr
-(movies) and Sonarr (TV). This module reads either, maps the latter's file
-paths to where this machine mounts the library, and says whether Apple TV can
-play each file as it is.
+site's own list (homevideo.site.medialist). This module reads it and says whether
+Apple TV can play each file as it is.
 
 Files are expected to arrive Apple TV-ready (MP4/MOV with H.264 or HEVC and
-AAC, AC-3 or E-AC-3 audio); the download pipeline converts them on import.
+AAC, AC-3 or E-AC-3 audio); the importer (homevideo.importer) converts them.
 A file that isn't is still listed, marked ``playable: false``, so the app
 can say why instead of failing.
 
 Ids: ``m<number>`` for a movie, ``s<number>`` for a series, ``e<number>`` for an
-episode (Radarr's and Sonarr's numbers, which the site's own list took over) and
-``x<movie's number>-<...>`` for one of a movie's disc extras (homevideo.site.extras).
+episode (the list's numbers) and ``x<movie's number>-<...>`` for one of a movie's disc
+extras (homevideo.site.extras).
 """
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import threading
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from .extras import DiscExtras, movie_of
@@ -39,7 +34,7 @@ def _codec(value) -> str | None:
 
 
 def playability(path: str, info: dict | None) -> tuple[bool, str | None]:
-    """(playable, reason if not) for a file and Radarr/Sonarr ``mediaInfo``."""
+    """(playable, reason if not) for a file and its ``mediaInfo`` (``medialist.ABOUT_FILE``)."""
     if Path(path).suffix.lower() not in PLAYABLE_CONTAINERS:
         return False, f"{Path(path).suffix.lstrip('.').upper() or 'This'} files can't play on Apple TV yet"
     info = info or {}
@@ -54,39 +49,16 @@ def playability(path: str, info: dict | None) -> tuple[bool, str | None]:
     return True, None
 
 
-class Arr:
-    """A Radarr or Sonarr instance: base URL and API key."""
-
-    def __init__(self, url: str, key: str, timeout: float = 10):
-        self.url, self.key, self.timeout = url.rstrip("/"), key, timeout
-
-    def get(self, path: str):
-        req = urllib.request.Request(f"{self.url}/api/v3/{path}", headers={"X-Api-Key": self.key})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return json.loads(r.read())
-
-    def cover(self, owner_id: int, kind: str) -> bytes:
-        req = urllib.request.Request(f"{self.url}/api/v3/mediacover/{owner_id}/{kind}.jpg",
-                                     headers={"X-Api-Key": self.key})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return r.read()
-
-
 def _image_kinds(images: list[dict] | None) -> list[str]:
     return [i["coverType"] for i in images or [] if i.get("coverType") in ("poster", "fanart")]
 
 
 class MediaLibrary:
-    """Movies and series, reloaded from the site's own list (``own``, a ``MediaList``) or
-    from Radarr and Sonarr at most once a minute."""
+    """Movies and series, reloaded from the site's own list (a ``MediaList``) at most once
+    a minute."""
 
-    def __init__(self, radarr: Arr | None, sonarr: Arr | None, path_map: dict[str, Path],
-                 art_cache: Path | None = None, max_age: float = 60, own=None):
-        self.radarr, self.sonarr, self.own = radarr, sonarr, own
-        # "/media" (as Radarr sees it) -> where this machine mounts that folder.
-        self.path_map = {k.rstrip("/"): Path(v) for k, v in path_map.items()}
-        if own:  # (which has its paths as they are here)
-            self.path_map = {str(own.root): own.root}
+    def __init__(self, own, art_cache: Path | None = None, max_age: float = 60):
+        self.own = own
         self.art_cache = Path(art_cache) if art_cache else None
         self.max_age = max_age
         self._lock = threading.Lock()
@@ -102,18 +74,6 @@ class MediaLibrary:
         self.streams = None
         self.disc = DiscExtras(self.art_cache)
 
-    @property
-    def enabled(self) -> bool:
-        return bool(self.own or self.radarr or self.sonarr)
-
-    def local_path(self, path: str | None) -> Path | None:
-        if not path:
-            return None
-        for prefix, root in self.path_map.items():
-            if path == prefix or path.startswith(prefix + "/"):
-                return root / path[len(prefix):].lstrip("/")
-        return None
-
     # ---- loading -------------------------------------------------------------
 
     def refresh(self, force: bool = False) -> None:
@@ -124,49 +84,41 @@ class MediaLibrary:
         try:
             movies, series, episodes = {}, {}, {}
             errors = []
-            if self.own or self.radarr:
-                try:
-                    for m in self.own.movies() if self.own else self.radarr.get("movie"):
-                        item = self._movie(m)
-                        if item:
-                            movies[item["id"]] = item
-                except Exception as exc:  # keep the last good list
-                    errors.append(f"{'The list of movies' if self.own else 'Radarr'}: {exc}")
-                    movies = self.movies
-            if self.own or self.sonarr:
-                try:
-                    for s in self.own.shows() if self.own else self.sonarr.get("series"):
-                        show, eps = self._series(s)
-                        if show:
-                            series[show["id"]] = show
-                            episodes.update(eps)
-                except Exception as exc:
-                    errors.append(f"{'The list of shows' if self.own else 'Sonarr'}: {exc}")
-                    series, episodes = self.series, self.episodes
+            try:
+                for m in self.own.movies():
+                    item = self._movie(m)
+                    if item:
+                        movies[item["id"]] = item
+            except Exception as exc:  # keep the last good list
+                errors.append(f"The list of movies: {exc}")
+                movies = self.movies
+            try:
+                for s in self.own.shows():
+                    show, eps = self._series(s)
+                    if show:
+                        series[show["id"]] = show
+                        episodes.update(eps)
+            except Exception as exc:
+                errors.append(f"The list of shows: {exc}")
+                series, episodes = self.series, self.episodes
             self.movies, self.series, self.episodes = movies, series, episodes
             self.error = "; ".join(errors) or None
             self._loaded = time.monotonic()
         finally:
             self._lock.release()
 
-    def _file(self, path: str | None, info: dict | None, size: int | None) -> dict | None:
-        local = self.local_path(path)
-        if not path or local is None:
-            return None
+    @staticmethod
+    def _file(f: dict) -> dict:
+        path, info = f["path"], f["mediaInfo"]
         ok, why = playability(path, info)
-        info = info or {}
-        return {"_path": str(local), "size": size, "container": Path(path).suffix.lstrip(".").lower(),
+        return {"_path": path, "size": f["size"], "container": Path(path).suffix.lstrip(".").lower(),
                 "video": info.get("videoCodec"), "audio": info.get("audioCodec"),
                 "resolution": info.get("resolution"), "hdr": info.get("videoDynamicRangeType") or None,
                 "playable": ok, "why_not": why}
 
     def _movie(self, m: dict) -> dict | None:
         f = m.get("movieFile")
-        if not m.get("hasFile") or not f:
-            return None
-        file = self._file(f.get("path") or str(Path(m.get("path", "")) / f.get("relativePath", "")),
-                          f.get("mediaInfo"), f.get("size"))
-        if file is None:
+        if not f:
             return None
         ratings = m.get("ratings") or {}
         score = (ratings.get("tmdb") or ratings.get("imdb") or {}).get("value") if isinstance(ratings, dict) else None
@@ -176,37 +128,27 @@ class MediaLibrary:
                 "genres": m.get("genres") or [], "runtime": (m.get("runtime") or 0) * 60,
                 "certification": m.get("certification"), "rating": score,
                 "added": f.get("dateAdded") or m.get("added"),
-                "art": _image_kinds(m.get("images")), "file": file, "_arr": ("radarr", m["id"]),
+                "art": _image_kinds(m.get("images")), "file": self._file(f), "_art": ("radarr", m["id"]),
                 "_number": m.get("tmdbId")}
 
     def _series(self, s: dict) -> tuple[dict | None, dict[str, dict]]:
         sid = s["id"]
-        if self.own:
-            known, found = self.own.episodes(sid)
-        else:
-            known, found = None, self.sonarr.get(f"episodefile?seriesId={sid}")
+        known, found = self.own.episodes(sid)
         files = {f["id"]: f for f in found}
-        if not files:
-            return None, {}
-        if known is None:
-            known = self.sonarr.get(f"episode?seriesId={sid}")
         eps: dict[str, dict] = {}
         first: dict[int, str] = {}  # the first episode in each file
-        for e in sorted(known, key=lambda e: (e.get("seasonNumber") or 0, e.get("episodeNumber") or 0)):
-            f = files.get(e.get("episodeFileId"))
-            if not e.get("hasFile") or not f:
-                continue
-            file = self._file(f.get("path"), f.get("mediaInfo"), f.get("size"))
-            if file is None:
+        for e in known:
+            f = files.get(e["episodeFileId"])
+            if not f:
                 continue
             eid = f"e{e['id']}"
             eps[eid] = {"id": eid, "kind": "episode", "series": f"s{sid}",
                         "series_title": s.get("title") or "",
-                        "season": e.get("seasonNumber"), "episode": e.get("episodeNumber"),
+                        "season": e["seasonNumber"], "episode": e["episodeNumber"],
                         "title": e.get("title") or "", "overview": e.get("overview") or "",
                         "air_date": e.get("airDate"),
                         "runtime": (e.get("runtime") or s.get("runtime") or 0) * 60,
-                        "added": f.get("dateAdded"), "file": file, "_arr": ("sonarr", sid)}
+                        "added": f.get("dateAdded"), "file": self._file(f), "_art": ("sonarr", sid)}
             # Two episodes in one file: the second says whose file it is.
             if first.setdefault(f["id"], eid) != eid:
                 eps[eid]["shares"] = first[f["id"]]
@@ -220,7 +162,7 @@ class MediaLibrary:
                 "rating": (s.get("ratings") or {}).get("value"),
                 "added": max((e["added"] or "" for e in eps.values()), default=None),
                 "seasons": seasons, "episode_count": len(eps),
-                "art": _image_kinds(s.get("images")), "_arr": ("sonarr", sid), "_number": s.get("tvdbId"),
+                "art": _image_kinds(s.get("images")), "_art": ("sonarr", sid), "_number": s.get("tvdbId"),
                 # How many episodes each season has in all, here or not.
                 "_seasons": {x.get("seasonNumber"): (x.get("statistics") or {}).get("totalEpisodeCount")
                              for x in s.get("seasons") or []}}
@@ -228,15 +170,8 @@ class MediaLibrary:
 
     # ---- what isn't here yet (for uploads) ----------------------------------
 
-    def can_search(self, kind: str) -> bool:
-        return bool(self.own or (self.radarr if kind == "movie" else self.sonarr))
-
     def search(self, kind: str, title: str, year: int | None) -> list[dict]:
         """What a name could be, best first, with the ``id`` of one that is on the list."""
-        if not self.own:
-            what, arr = ("movie", self.radarr) if kind == "movie" else ("series", self.sonarr)
-            term = urllib.parse.quote(f"{title} {year}" if year and kind == "movie" else title)
-            return arr.get(f"{what}/lookup?term={term}") or []
         if kind == "movie":
             found, have, number = self.own.lookup.movies(title, year), self.own.movies(), "tmdbId"
         else:
@@ -246,11 +181,11 @@ class MediaLibrary:
 
     def known_shows(self) -> list[dict]:
         """Every show on the list, also one that has no episode here yet."""
-        return self.own.shows() if self.own else self.sonarr.get("series") or []
+        return self.own.shows()
 
     def known_episodes(self, show_id: int) -> list[dict]:
         """A show's episodes, here or not."""
-        return self.own.episodes(show_id)[0] if self.own else self.sonarr.get(f"episode?seriesId={show_id}") or []
+        return self.own.episodes(show_id)[0]
 
     # ---- lookups -----------------------------------------------------------
 
@@ -277,15 +212,14 @@ class MediaLibrary:
             item = self.series.get(item["series"])
         if not item or kind not in ("poster", "fanart"):
             return None
-        source, owner = item["_arr"]
+        # (The pictures are still named after Radarr and Sonarr, which kept this list once, so
+        # that none has to be fetched again.)
+        source, owner = item["_art"]
         cached = self.art_cache / f"{source}-{owner}-{kind}.jpg" if self.art_cache else None
         if cached and cached.is_file():
             return cached.read_bytes()
         try:
-            if self.own:
-                data = self.own.cover("movie" if source == "radarr" else "show", owner, kind)
-            else:
-                data = (self.radarr if source == "radarr" else self.sonarr).cover(owner, kind)
+            data = self.own.cover("movie" if source == "radarr" else "show", owner, kind)
         except Exception:
             return None
         if data is None:

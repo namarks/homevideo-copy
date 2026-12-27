@@ -19,7 +19,7 @@ class ServerStatus:
                  ("photos", self.photos and self.photos.roots),
                  ("documents", self.items and self.items.roots),
                  ("recipes", self.recipes and self.recipes.roots),
-                 ("movies and TV", media and media.path_map.values()),
+                 ("movies and TV", media and [media.own.root]),
                  ("uploads", self.uploads and [self.uploads.root]),
                  ("light versions", media and media.streams and [media.streams.root]),
                  ("phone copies", media and media.downloads and media.downloads.root and [media.downloads.root])]

@@ -1,7 +1,7 @@
 """The discs that go into the library one by one, and the titles people ask for.
 
-A disc's state is worked out each time it is asked for, from the library (Radarr and
-Sonarr) and from what is on its way there (homevideo.site.uploads):
+A disc's state is worked out each time it is asked for, from the library and
+from what is on its way there (homevideo.site.uploads):
 
     library   in the library
     on_way    being sent, checked or converted

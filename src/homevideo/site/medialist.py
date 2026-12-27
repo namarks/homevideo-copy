@@ -5,11 +5,11 @@ One SQLite file says what each title is and which file it plays; the videos are 
 that imports discs and files adds to it (both on the machine that has the file: SQLite
 isn't for network shares), and nothing else needs to run.
 
-Until now Radarr and Sonarr kept this list. ``copy_from`` takes theirs over with the same
-numbers, because a title's number is what everything else hangs on: how far somebody
-watched, the light versions, who may see it, an extra's id. Titles that are added here
-start at ``FIRST_OWN``, so no number is ever used for two things. What is known about a
-title is kept as those two name it (``ABOUT``), which is also what ``MediaLibrary`` reads.
+A title's number is what everything else hangs on: how far somebody watched, the light
+versions, who may see it, an extra's id. Radarr and Sonarr kept this list once, and the
+titles that came from them have the numbers they had there; the ones added here start at
+``FIRST_OWN``, so no number is ever used for two things. What is known about a title is
+kept as those two name it (``ABOUT``), which is also what ``MediaLibrary`` reads.
 """
 
 from __future__ import annotations
@@ -155,14 +155,6 @@ class MediaList:
                 yield con
 
     @contextlib.contextmanager
-    def _own_change(self):
-        """A title or a video of its own: from now on the list can't be filled from Radarr and
-        Sonarr again (``copy_from``), which would lose it."""
-        with self._change() as con:
-            con.execute("PRAGMA user_version=1")
-            yield con
-
-    @contextlib.contextmanager
     def _placing(self):
         """One video at a time goes into the library, whichever program brings it: from the
         look whether it is there already until the list knows of it. (Not the database's own
@@ -180,7 +172,7 @@ class MediaList:
             elif row["seq"] < number - 1:
                 con.execute("UPDATE sqlite_sequence SET seq=? WHERE name=?", (number - 1, table))
 
-    # ---- reading (as Radarr and Sonarr answer, for MediaLibrary) -------------------------
+    # ---- reading (as MediaLibrary wants it) ------------------------------------------------
 
     def _file(self, row) -> dict:
         return {"id": row["file"], "path": str(self.root / row["path"]), "size": row["size"],
@@ -249,7 +241,7 @@ class MediaList:
         about = self.lookup.movie(tmdb)
         if about is None:
             raise ListError("there is no movie with this number any more")
-        with self._own_change() as con:
+        with self._change() as con:
             row = con.execute("SELECT id FROM movie WHERE tmdb=?", (tmdb,)).fetchone()
             new = row["id"] if row else con.execute(
                 "INSERT INTO movie(tmdb, folder, added, about) VALUES(?, ?, ?, ?)",
@@ -264,7 +256,7 @@ class MediaList:
             found = self.lookup.show(tvdb)
             if found is None:
                 raise ListError("there is no show with this number any more")
-            with self._own_change() as con:
+            with self._change() as con:
                 row = con.execute("SELECT id FROM show WHERE tvdb=?", (tvdb,)).fetchone()
                 if not row:
                     new = con.execute("INSERT INTO show(tvdb, folder, added, about) VALUES(?, ?, ?, ?)",
@@ -324,7 +316,7 @@ class MediaList:
         folder = str(Path(movie["path"]).relative_to(self.root))
         rel = f"{folder}/{safe_name(title_and_year(movie))}{made.suffix.lower()}"
         about = self._place(made, rel)
-        with self._own_change() as con:
+        with self._change() as con:
             con.execute("UPDATE movie SET file=? WHERE id=?", (self._keep_file(con, rel, about), movie_id))
         return self.movie(movie_id)
 
@@ -347,7 +339,7 @@ class MediaList:
         rel = f"{folder}/{'Specials' if season == 0 else f'Season {season:02d}'}/{name}{made.suffix.lower()}"
         about = self._place(made, rel)
         ids = [have[n]["id"] for n in numbers]
-        with self._own_change() as con:
+        with self._change() as con:
             file = self._keep_file(con, rel, about)
             con.executemany("UPDATE episode SET file=? WHERE id=?", [(file, i) for i in ids])
         return ids
@@ -437,61 +429,3 @@ class MediaList:
         with self._change() as con:
             con.executemany("DELETE FROM file WHERE id=?", [(r["id"],) for r in gone])
         return [r["path"] for r in gone]
-
-    # ---- taking over from Radarr and Sonarr ------------------------------------------------
-
-    def copy_from(self, media) -> dict:
-        """Fill the list with what the Radarr and Sonarr of ``media`` (a ``MediaLibrary``) have,
-        under the same numbers. Can be done again until something is added here."""
-        def below(path) -> str:
-            local = media.local_path(path)
-            try:
-                return str(local.relative_to(self.root))
-            except (AttributeError, ValueError):
-                raise ListError(f"{path} isn't in {self.root}") from None
-
-        def keep(con, f: dict) -> int:
-            return con.execute("INSERT INTO file(path, size, added, about) VALUES(?, ?, ?, ?)",
-                               (below(f["path"]), f.get("size") or 0, f.get("dateAdded") or _now(),
-                                _about(f.get("mediaInfo") or {}, ABOUT_FILE))).lastrowid
-
-        movies = media.radarr.get("movie") if media.radarr else []
-        shows = [(s, media.sonarr.get(f"episode?seriesId={s['id']}"), media.sonarr.get(f"episodefile?seriesId={s['id']}"))
-                 for s in (media.sonarr.get("series") if media.sonarr else [])]
-        with self._change() as con:
-            if con.execute("PRAGMA user_version").fetchone()[0]:
-                raise ListError("something was added to this list already, so it can't be filled again")
-            for table in ("episode", "show", "movie", "file"):
-                con.execute(f"DELETE FROM {table}")
-            for m in movies:
-                file = m.get("movieFile") if m.get("hasFile") else None
-                con.execute("INSERT INTO movie(id, tmdb, folder, added, about, file) VALUES(?, ?, ?, ?, ?, ?)",
-                            (m["id"], m["tmdbId"], below(m["path"]), m.get("added") or _now(), _about(m, ABOUT),
-                             keep(con, file) if file else None))
-            for s, episodes, files in shows:
-                con.execute("INSERT INTO show(id, tvdb, folder, added, about) VALUES(?, ?, ?, ?, ?)",
-                            (s["id"], s["tvdbId"], below(s["path"]), s.get("added") or _now(), _about(s, ABOUT)))
-                kept = {f["id"]: keep(con, f) for f in files}
-                for e in episodes:
-                    con.execute("INSERT INTO episode(id, show, tvdb, season, number, about, file) VALUES(?, ?, ?, ?, ?, ?, ?)",
-                                (e["id"], s["id"], e.get("tvdbId") or None, e["seasonNumber"], e["episodeNumber"],
-                                 _about(e, ABOUT_EPISODE), kept.get(e.get("episodeFileId"))))
-            self._number_from(con, FIRST_OWN)
-        return {"movies": len(movies), "shows": len(shows), "episodes": sum(len(e) for _, e, _ in shows)}
-
-
-def differences(one, other) -> list[str]:
-    """What two ``MediaLibrary``s say differently about any title, as lines to read."""
-    out = []
-    for library in (one, other):
-        library.refresh(force=True)
-        if library.error:
-            out.append(library.error)
-    for kind in ("movies", "series", "episodes"):
-        a, b = getattr(one, kind), getattr(other, kind)
-        out += [f"{i} ({a[i]['title']}) is missing" for i in a if i not in b]
-        out += [f"{i} ({b[i]['title']}) is new" for i in b if i not in a]
-        for i in sorted(set(a) & set(b)):
-            out += [f"{i} ({a[i]['title']}): {k} is {b[i].get(k)!r}, was {a[i].get(k)!r}"
-                    for k in sorted(set(a[i]) | set(b[i])) if a[i].get(k) != b[i].get(k)]
-    return out

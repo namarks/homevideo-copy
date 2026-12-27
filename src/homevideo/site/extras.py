@@ -1,8 +1,8 @@
 """What else came on a movie's disc: its extras, its chapters, and a picture of each.
 
 An extra (a trailer, a deleted scene, a documentary) is a video in the ``Extras``
-folder inside the movie's own folder, which Radarr leaves alone. ``extras.json``
-beside them, written by whatever put them there, says what each one is::
+folder inside the movie's own folder. ``extras.json`` beside them, written by
+whatever put them there, says what each one is::
 
     {"v": 1, "extras": [{"file": "Extra 01.mp4", "title": "Outtakes", "row": "bloopers",
                          "seconds": 298.2, "video": "h264", "audio": "aac",
@@ -12,7 +12,7 @@ beside them, written by whatever put them there, says what each one is::
 on the site (site.db ``extra_names``; nothing is ever written to the library). A file
 the list leaves out goes by its file name.
 
-Ids: ``x<radarr id>-<8 hex of the file name>``. An extra is seen by whoever may see
+Ids: ``x<the movie's number>-<8 hex of the file name>``. An extra is seen by whoever may see
 its movie. Folders are read when someone opens the movie, not with the catalog.
 
 Chapters are the movie file's own. Pictures are made once and kept in the art cache.
@@ -98,7 +98,7 @@ def read_extras(movie: dict) -> list[dict]:
                              "video": info["videoCodec"], "audio": info["audioCodec"],
                              "resolution": info["resolution"], "hdr": None,
                              "playable": ok, "why_not": why},
-                    "_arr": movie["_arr"]})
+                    "_art": movie["_art"]})
     return out
 
 

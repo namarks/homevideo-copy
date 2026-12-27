@@ -13,11 +13,9 @@ import pytest
 from homevideo.site import titlelookup
 from homevideo.site.__main__ import main
 from homevideo.site.media import MediaLibrary
-from homevideo.site.medialist import FIRST_OWN, ListError, MediaList, describe, differences
+from homevideo.site.medialist import FIRST_OWN, ListError, MediaList, describe
 from homevideo.site.titlelookup import Lookup, LookupFailed, sort_title
 from homevideo.site.uploads import Uploads
-
-from test_site_media import FakeArr, _movie
 
 PICNIC = {"id": 501, "title": "The Long Picnic", "release_date": "1950-06-01", "runtime": 91, "overview": "Ants.",
           "genres": [{"id": 1, "name": "Comedy"}], "vote_average": 7.1, "original_language": "fr",
@@ -89,9 +87,9 @@ def test_a_movie_from_its_number_to_its_file(own, tmp_path, video):
         ("The Long Picnic", "long picnic", 1950, "PG", 91)
     assert movie["originalLanguage"] == {"name": "French"}
     assert own.add_movie(501)["id"] == movie["id"]  # (once is enough)
-    media = MediaLibrary(None, None, {}, tmp_path / "art", max_age=0, own=own)
+    media = MediaLibrary(own, tmp_path / "art", max_age=0)
     media.refresh()
-    assert media.enabled and not media.movies  # nothing to watch yet
+    assert not media.movies  # nothing to watch yet
 
     made = _made(tmp_path, video)
     assert own.put_movie(movie["id"], made)["hasFile"] and not made.exists()
@@ -141,7 +139,7 @@ def test_a_move_that_was_cut_off(own, tmp_path, video, monkeypatch):
 def test_a_library_named_from_where_one_stands(own, tmp_path, video, monkeypatch):
     own.put_movie(own.add_movie(501)["id"], _made(tmp_path, video))
     monkeypatch.chdir(tmp_path / "library")
-    library = MediaLibrary(None, None, {}, own=MediaList(own.db, ".", own.lookup))
+    library = MediaLibrary(MediaList(own.db, ".", own.lookup))
     library.refresh()
     assert len(library.movies) == 1
 
@@ -185,7 +183,7 @@ def test_episodes_and_what_a_refresh_changes(own, tmp_path, video, web):
     assert show["id"] == FIRST_OWN["show"] and show["title"] == "Picnic Street"
     first, second = own.put_episodes(show["id"], 1, [1, 2], _made(tmp_path, video))
     assert (tmp_path / "library/TV/Picnic Street (2004) [tvdbid-8]/Season 01/Picnic Street - S01E01E02.mp4").exists()
-    media = MediaLibrary(None, None, {}, max_age=0, own=own)
+    media = MediaLibrary(own, max_age=0)
     assert [e["id"] for e in media.episodes_of("s1001")] == [f"e{first}", f"e{second}"]
     assert media.episodes[f"e{second}"]["shares"] == f"e{first}"
     assert media.series["s1001"]["_seasons"] == {0: 1, 1: 2} and media.series["s1001"]["_number"] == 8
@@ -234,7 +232,7 @@ def test_a_video_that_was_changed(own, tmp_path, video):
 
 
 def test_what_a_name_could_be(own, tmp_path, web):
-    media = MediaLibrary(None, None, {}, own=own)
+    media = MediaLibrary(own)
     own.add_movie(501)
     for stage in ("sending", "ready", "working", "stopped", "added"):
         (tmp_path / "up" / stage).mkdir(parents=True)
@@ -272,67 +270,12 @@ def test_sort_title():
         ["long picnic", "amelie", "a", "the", "ants life two", "?"]
 
 
-def _theirs(tmp_path):
-    movies = [_movie(2, "Sintel", "Sintel.mp4") | {"tmdbId": 501, "added": "2026-12-01T00:00:00Z", "monitored": False},
-              _movie(5, "Not Yet", "", has_file=False) | {"tmdbId": 502}]
-    show = {"id": 1, "tvdbId": 8, "title": "Show", "year": 2020, "runtime": 30, "path": "/media/TV/Show",
-            "images": [{"coverType": "poster", "remoteUrl": "https://artworks.thetvdb.com/s.jpg"}],
-            "seasons": [{"seasonNumber": 1, "statistics": {"totalEpisodeCount": 3}}]}
-    file = {"id": 70, "path": "/media/TV/Show/Season 1/e1.mp4", "size": 500, "dateAdded": "2026-12-11T10:00:00Z",
-            "mediaInfo": {"videoCodec": "h264", "audioCodec": "AAC"}}
-    episodes = [{"id": 10 + n, "tvdbId": 80 + n, "seasonNumber": 1, "episodeNumber": n, "title": f"Part {n}",
-                 "hasFile": n < 3, "episodeFileId": 70 if n < 3 else 0} for n in (1, 2, 3)]
-    return MediaLibrary(FakeArr({"movie": movies}),
-                        FakeArr({"series": [show], "episode?seriesId=1": episodes, "episodefile?seriesId=1": [file]}),
-                        {"/media": tmp_path / "library"}, tmp_path / "art")
-
-
-def test_taking_over_from_radarr_and_sonarr(own, tmp_path, video):
-    theirs = _theirs(tmp_path)
-    theirs.sonarr.responses["episode?seriesId=1"][2]["id"] = 200_000  # (they have high numbers too)
-    for _ in range(2):  # (again, as long as nothing was added here)
-        assert own.copy_from(theirs) == {"movies": 2, "shows": 1, "episodes": 3}
-    mine = MediaLibrary(None, None, {}, tmp_path / "art", own=own)
-    assert differences(theirs, mine) == []
-    assert set(mine.movies) == {"m2"} and set(mine.episodes) == {"e11", "e12"} and mine.episodes["e12"]["shares"] == "e11"
-    # Something that differs is told.
-    theirs.radarr.responses["movie"][0]["year"] = 2011
-    assert differences(theirs, mine) == ["m2 (Sintel): year is 2010, was 2011"]
-    # The one Radarr was still waiting for arrives here; what is new gets a number nobody had.
-    own.put_movie(5, _made(tmp_path, video))
-    assert own.add_show(8)["id"] == 1
-    with own._change() as con:
-        con.execute("DELETE FROM movie WHERE id=2")
-    assert own.add_movie(501)["id"] == 1001
-    with pytest.raises(ListError, match="already, so it can't be filled"):
-        own.copy_from(theirs)
-    assert len(own.movies()) == 2
-    # A folder keeps the name it had.
-    own.put_episodes(1, 1, [3], _made(tmp_path, video))
-    assert (tmp_path / "library/TV/Show/Season 01/Show - S01E03.mp4").exists()
-
-
-def test_a_path_outside_the_library(own, tmp_path):
-    theirs = _theirs(tmp_path)
-    theirs.radarr.responses["movie"][0]["path"] = "/elsewhere/Sintel"
-    with pytest.raises(ListError):
-        own.copy_from(theirs)
-    assert own.movies() == []  # all or nothing
-
-
-def test_the_commands(tmp_path, monkeypatch, capsys, web):
-    theirs = _theirs(tmp_path)
-    (tmp_path / "library/Movies").mkdir(parents=True)
-    monkeypatch.setattr("homevideo.site.media.Arr.get",
-                        lambda self, path: (theirs.radarr if "7878" in self.url else theirs.sonarr).responses[path])
-    config = {"out_root": str(tmp_path), "db": str(tmp_path / "site.db"), "radarr": "http://127.0.0.1:7878",
-              "sonarr": "http://127.0.0.1:8989", "media-path": [f"/media={tmp_path / 'library'}"]}
+def test_the_commands(own, tmp_path, capsys):
+    own.add_show(8)
+    config = {"out_root": str(tmp_path), "db": str(tmp_path / "site.db")}
     (tmp_path / "site.json").write_text(json.dumps(config))
     args = ["--config", str(tmp_path / "site.json")]
     assert main(["refresh-media-list", *args]) == 2
-    fill = ["fill-media-list", *args, "--media-list", str(tmp_path / "movies.db"), "--movies-root", str(tmp_path / "library")]
-    assert main(fill) == 0
-    assert "both lists say the same" in capsys.readouterr().out
     config |= {"media-list": str(tmp_path / "movies.db"), "movies-root": str(tmp_path / "library")}
     (tmp_path / "site.json").write_text(json.dumps(config))
     assert main(["refresh-media-list", *args]) == 0  # (movies wait for a key)

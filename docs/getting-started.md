@@ -184,7 +184,7 @@ confirmed). A single face on a photo can also be named from the photo viewer
 - `faces sort-photos` (hiding screenshots, receipts and near-duplicates from
   the photo view) needs a state file from a first sort and a CLIP model; there
   is no from-scratch path for it yet.
-- Movies and TV (`serve --media-list`, or `--radarr/--sonarr`) and recipes (`--recipes-root`) are
+- Movies and TV (`serve --media-list`) and recipes (`--recipes-root`) are
   off unless you pass their options. `python -m homevideo.importer run` puts what is sent to the
   Uploads page into the library; it needs ClamAV, and a Mac to make text of a disc's subtitles.
 - `scripts/deploy-site.sh` restarts a macOS LaunchAgent; on Linux use a

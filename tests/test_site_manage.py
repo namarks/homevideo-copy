@@ -180,7 +180,7 @@ def test_a_title_that_takes_too_long_holds_nobody_up(site):  # noqa: F811
     stuck = threading.Event()
 
     class Media:
-        enabled, path_map, streams = True, {}, SimpleNamespace(root=Path(app.store.path).parent, making=lambda: ["e2"])
+        own, streams = SimpleNamespace(root=Path(app.store.path).parent), SimpleNamespace(root=Path(app.store.path).parent, making=lambda: ["e2"])
         downloads = SimpleNamespace(root=None, busy=lambda: (["x1-0123abcd"], 2))
 
         def item(self, item_id):

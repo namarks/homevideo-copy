@@ -190,27 +190,6 @@ def own_list(args):
                      Lookup(args.tmdb_key.read_text() if args.tmdb_key else ""))
 
 
-def fill_media_list(serve_args, args) -> int:
-    from .media import MediaLibrary
-    from .medialist import ListError, differences
-    if not (serve_args.radarr or serve_args.sonarr):
-        print("the config needs radarr or sonarr, to copy from", file=sys.stderr)
-        return 2
-    serve_args.media_list, serve_args.movies_root = args.media_list, args.movies_root
-    own = own_list(serve_args)
-    serve_args.media_list = None
-    theirs = media_library(serve_args)
-    try:
-        counts = own.copy_from(theirs)
-    except (ListError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    print(", ".join(f"{n} {what}" for what, n in counts.items()))
-    found = differences(theirs, MediaLibrary(None, None, {}, own=own))
-    print("\n".join(found) if found else "both lists say the same about every title")
-    return 1 if found else 0
-
-
 def refresh_media_list(serve_args, args) -> int:
     if not serve_args.media_list:
         print("the config needs media-list", file=sys.stderr)
@@ -226,13 +205,8 @@ def refresh_media_list(serve_args, args) -> int:
 
 def media_library(args):
     """The movies and TV of ``serve``'s options, with their streams."""
-    from .media import Arr, MediaLibrary
-    key = lambda f: f.read_text().strip() if f else ""
-    paths = dict(m.split("=", 1) for m in args.media_path)
-    media = MediaLibrary(Arr(args.radarr, key(args.radarr_key)) if args.radarr else None,
-                         Arr(args.sonarr, key(args.sonarr_key)) if args.sonarr else None,
-                         {k: Path(v) for k, v in paths.items()}, args.art_cache,
-                         own=own_list(args) if args.media_list else None)
+    from .media import MediaLibrary
+    media = MediaLibrary(own_list(args), args.art_cache)
     if args.downloads_root:
         from .streams import FOLDER, Streams
         media.streams = Streams(args.downloads_root / FOLDER)
@@ -241,8 +215,8 @@ def media_library(args):
 
 def streams_library(serve_args):
     """The movies with their streams folder, or the exit code when that can't be."""
-    if not (serve_args.media_list or serve_args.radarr or serve_args.sonarr) or not serve_args.downloads_root:
-        print("the config needs media-list (or radarr or sonarr), and downloads-root", file=sys.stderr)
+    if not serve_args.media_list or not serve_args.downloads_root:
+        print("the config needs media-list and downloads-root", file=sys.stderr)
         return 2
     if not serve_args.downloads_root.is_dir():
         print(f"{serve_args.downloads_root} can't be reached (is the NAS mounted?)", file=sys.stderr)
@@ -408,17 +382,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="family questions (JSON) shown first in Help label")
     s.add_argument("--media-list", type=Path, metavar="FILE",
                    help="the site's own list of movies and TV (made when it isn't there): turns on "
-                        "movies and TV without Radarr and Sonarr (needs --movies-root)")
+                        "movies and TV (needs --movies-root)")
     s.add_argument("--movies-root", type=Path, metavar="DIR",
                    help="folder with Movies and TV in it, for --media-list")
     s.add_argument("--tmdb-key", type=Path, metavar="FILE",
                    help="file holding a key of TMDB, for --media-list to look movies up")
-    s.add_argument("--radarr", metavar="URL", help="Radarr, for movies (e.g. http://127.0.0.1:7878)")
-    s.add_argument("--radarr-key", type=Path, metavar="FILE", help="file holding Radarr's API key")
-    s.add_argument("--sonarr", metavar="URL", help="Sonarr, for TV")
-    s.add_argument("--sonarr-key", type=Path, metavar="FILE", help="file holding Sonarr's API key")
-    s.add_argument("--media-path", action="append", default=[], metavar="ARR=LOCAL",
-                   help="where a folder Radarr/Sonarr name is mounted here, e.g. /media=/Volumes/media")
     s.add_argument("--media-logins", help="comma-separated logins that may watch movies and TV, until an admin "
                    "says so for a login on the Manage page (default: all)")
     s.add_argument("--art-cache", type=Path, help="folder to keep posters in")
@@ -428,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
                         "enough to keep as they are")
     s.add_argument("--uploads-root", type=Path, metavar="DIR",
                    help="folder shared with the program that imports movies and TV: turns on "
-                        "Uploads for admins (needs --media-list, --radarr or --sonarr)")
+                        "Uploads for admins (needs --media-list)")
     s.add_argument("--photos-root", type=Path, action="append", default=[], metavar="DIR",
                    help="folder of photo originals the faces database knows (repeatable); "
                         "turns on Photos (needs --faces). A photo with no rule is for admins only")
@@ -605,14 +573,6 @@ def main(argv: list[str] | None = None) -> int:
                     help="one for each, in their order (default: list them)")
     ns.add_argument("--config", type=Path, required=True, metavar="FILE",
                     help="the site's config file (serve --config)")
-    fl = sub.add_parser("fill-media-list",
-                        help="copy Radarr's and Sonarr's titles, with their numbers, into the site's own "
-                             "list, and compare the two")
-    fl.add_argument("--config", type=Path, required=True, metavar="FILE",
-                    help="the site's config file, with radarr and sonarr in it")
-    fl.add_argument("--media-list", type=Path, required=True, metavar="FILE", help="the list to fill")
-    fl.add_argument("--movies-root", type=Path, required=True, metavar="DIR",
-                    help="folder with Movies and TV in it")
     rl = sub.add_parser("refresh-media-list",
                         help="look every title on the site's own list up again: new episodes, better "
                              "descriptions, videos that are gone")
@@ -671,8 +631,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = p.parse_args(argv)
     on_config = {"make-streams": make_streams, "name-soundtracks": name_soundtracks,
-                 "gather": gather_understanding, "fill-media-list": fill_media_list,
-                 "refresh-media-list": refresh_media_list}
+                 "gather": gather_understanding, "refresh-media-list": refresh_media_list}
     if args.command in on_config:
         run = on_config[args.command]
         try:
@@ -782,7 +741,7 @@ def main(argv: list[str] | None = None) -> int:
             from ..faces.store import FaceStore
             faces = FaceStore(args.faces)
         media = None
-        if args.media_list or args.radarr or args.sonarr:
+        if args.media_list:
             media = media_library(args)
             if args.downloads_root:
                 from .downloads import Downloads
@@ -790,7 +749,7 @@ def main(argv: list[str] | None = None) -> int:
         uploads = None
         if args.uploads_root:
             if media is None:
-                p.error("--uploads-root needs --media-list, --radarr or --sonarr")
+                p.error("--uploads-root needs --media-list")
             from .uploads import Uploads
             uploads = Uploads(args.uploads_root)
         photos = None

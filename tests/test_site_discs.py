@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 from http.server import ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +16,7 @@ from homevideo.site.server import App, make_handler
 from homevideo.site.store import Store
 from homevideo.site.uploads import Uploads
 
-from test_site_media import FakeArr, _movie, _signed_in
+from test_site_media import FakeList, _movie, _signed_in
 
 JPEG = b"\xff\xd8\xff-made-up"
 
@@ -91,32 +92,26 @@ def test_a_discs_fields_are_checked():
             disc_fields(bad)
 
 
-class Arr(FakeArr):
-    def get(self, path):
-        if path.startswith("movie/lookup"):
-            return [{"tmdbId": 501, "title": "Sintel", "year": 2010, "id": 1, "images": []},
-                    {"tmdbId": 77, "title": "The Long Picnic", "year": 1950, "overview": "A basket.",
-                     "images": [{"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/a.jpg"}]}]
-        return super().get(path)
-
-
 @pytest.fixture
 def app(tmp_path):
     root = tmp_path / "library"
     root.mkdir()
     (tmp_path / "out").mkdir()
     (tmp_path / "uploads").mkdir()
-    radarr = Arr({"movie": [_movie(1, "Sintel", "Sintel.mp4") | {"tmdbId": 501}]})
-    sonarr = FakeArr({
-        "series": [{"id": 7, "title": "Picnic Street", "year": 1990, "tvdbId": 9,
-                    "seasons": [{"seasonNumber": 1, "statistics": {"totalEpisodeCount": 2}}]}],
-        "episodefile?seriesId=7": [{"id": 70, "path": "/media/TV/e1.mp4", "size": 5}],
-        "episode?seriesId=7": [{"id": 701, "seasonNumber": 1, "episodeNumber": 1, "hasFile": True, "episodeFileId": 70}]})
+    found = [{"tmdbId": 501, "title": "Sintel", "year": 2010, "images": []},
+             {"tmdbId": 77, "title": "The Long Picnic", "year": 1950, "overview": "A basket.",
+              "images": [{"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/a.jpg"}]}]
+    own = FakeList(root, [_movie(1, "Sintel", "Sintel.mp4") | {"tmdbId": 501}],
+                   [{"id": 7, "title": "Picnic Street", "year": 1990, "tvdbId": 9,
+                     "seasons": [{"seasonNumber": 1, "statistics": {"totalEpisodeCount": 2}}]}],
+                   {7: ([{"id": 701, "seasonNumber": 1, "episodeNumber": 1, "hasFile": True, "episodeFileId": 70}],
+                        [{"id": 70, "path": "TV/e1.mp4", "size": 5, "mediaInfo": {}}])},
+                   SimpleNamespace(movies=lambda title, year: found))
     store = Store(tmp_path / "site.db")
     for name in ("ben", "guest", "walt"):
         store.set_user(name, name.title(), "testpassword", can_edit=name != "guest")
     store.update_user("ben", is_admin=True)
-    return App(Library(tmp_path / "out"), store, media=MediaLibrary(radarr, sonarr, {"/media": root}),
+    return App(Library(tmp_path / "out"), store, media=MediaLibrary(own),
                media_logins={"ben", "guest"}, uploads=Uploads(tmp_path / "uploads"))
 
 

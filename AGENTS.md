@@ -279,14 +279,13 @@ one SQLite file, kept by the site itself, that says what each title is and which
 DIR (`Movies/`, `TV/`) it plays. The site reads it; whatever imports discs adds to it with
 `add_movie`/`put_movie`, `add_show`/`put_episodes`, on the same machine. What a title is comes
 from `site/titlelookup.py`: movies from TMDB (`--tmdb-key FILE`; its terms want the credit on
-the Movies page kept), shows by TVDB's numbers from skyhook.sonarr.tv. It replaces Radarr and
-Sonarr (`--radarr`, `--sonarr`, still there until the switch is done; the list wins when both
-are given): `fill-media-list` copies theirs under the same numbers, because `m12`, `s1`, `e34`
-and `x12-...` are what progress, light versions, visibility and extras hang on, and says
-every difference between the two. Titles added here start at 1001 (episodes 100001), so no
-number ever means two things; never renumber. `refresh-media-list` looks everything up again
-and forgets videos that were deleted (not when all of a kind is gone: that is an unmounted
-share). `backup --media-list FILE` copies it with the other databases.
+the Movies page kept), shows by TVDB's numbers from skyhook.sonarr.tv. Titles that were in the
+library when Radarr and Sonarr kept this list still have the numbers they had there; the ones
+added here start at 1001 (episodes 100001), so no number ever means two things. Never renumber:
+`m12`, `s1`, `e34` and `x12-...` are what progress, light versions, visibility and extras hang
+on. `refresh-media-list` looks everything up again and forgets videos that were deleted (not
+when all of a kind is gone: that is an unmounted share). `backup
+--media-list FILE` copies it with the other databases.
 
 The importer (`python -m homevideo.importer run --config site.json --clamav DIR`, kept running
 beside the site on the same machine) puts what arrives in the uploads folder, or in "Drop

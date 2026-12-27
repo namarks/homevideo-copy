@@ -396,7 +396,7 @@ CREATE INDEX IF NOT EXISTS photo_dates_photo ON photo_dates (photo_id, id);
 -- latest row wins; an empty title or row leaves what the disc's listing says.
 CREATE TABLE IF NOT EXISTS extra_names (
     id INTEGER PRIMARY KEY,
-    item TEXT NOT NULL,                 -- x<radarr id>-<...> (homevideo.site.extras)
+    item TEXT NOT NULL,                 -- x<movie's number>-<...> (homevideo.site.extras)
     title TEXT NOT NULL,
     shelf TEXT NOT NULL,
     username TEXT NOT NULL,

@@ -1,4 +1,4 @@
-"""Movies and TV on the site, from (fake) Radarr and Sonarr."""
+"""Movies and TV on the site, from a made-up list."""
 
 import json
 from pathlib import Path
@@ -10,33 +10,47 @@ import pytest
 from http.server import ThreadingHTTPServer
 
 from homevideo.site.library import Library
-from homevideo.site.media import Arr, MediaLibrary, playability
+from homevideo.site.media import MediaLibrary, playability
 from homevideo.site.server import App, make_handler
 from homevideo.site.store import Store
 
 from test_site import _client
 
 
-class FakeArr(Arr):
-    def __init__(self, responses):
-        super().__init__("http://arr.invalid", "key")
-        self.responses, self.covers = responses, 0
+class FakeList:
+    """The site's list as a test wants it, answering as ``MediaList`` does. The paths in it
+    are below ``root``; ``parts``: a show's number -> (its episodes, the files they are in);
+    ``films`` is None when the list can't be read."""
 
-    def get(self, path):
-        return self.responses[path]
+    def __init__(self, root, films=(), series=(), parts=None, lookup=None):
+        self.root, self.films, self.series, self.lookup = Path(root), list(films), list(series), lookup
+        self.parts, self.covers = dict(parts or {}), 0
 
-    def cover(self, owner_id, kind):
+    def _there(self, f):
+        return f and {**f, "path": str(self.root / f["path"])}
+
+    def movies(self):
+        return [{**m, "movieFile": self._there(m["movieFile"])} for m in self.films]
+
+    def shows(self):
+        return self.series
+
+    def episodes(self, show_id):
+        episodes, files = self.parts.get(show_id, ([], []))
+        return sorted(episodes, key=lambda e: (e["seasonNumber"], e["episodeNumber"])), [self._there(f) for f in files]
+
+    def cover(self, kind, title_id, which):
         self.covers += 1
-        return b"\xff\xd8jpeg-" + kind.encode()
+        return b"\xff\xd8jpeg-" + which.encode()
 
 
 def _movie(mid, title, rel, codec="x265", audio="EAC3", has_file=True):
-    return {"id": mid, "title": title, "sortTitle": title.lower(), "year": 2010,
+    return {"id": mid, "tmdbId": 9000 + mid, "title": title, "sortTitle": title.lower(), "year": 2010,
             "overview": f"About {title}.", "genres": ["Animation"], "runtime": 14,
             "certification": "PG", "ratings": {"tmdb": {"value": 7.3}}, "hasFile": has_file,
-            "path": f"/media/Movies/{title}",
+            "path": f"Movies/{title}",
             "images": [{"coverType": "poster"}, {"coverType": "fanart"}],
-            "movieFile": {"path": f"/media/Movies/{title}/{rel}", "relativePath": rel,
+            "movieFile": {"id": mid, "path": f"Movies/{title}/{rel}",
                           "size": 1024, "dateAdded": "2026-12-12T10:00:00Z",
                           "mediaInfo": {"videoCodec": codec, "audioCodec": audio,
                                         "resolution": "1920x1080"}} if has_file else None}
@@ -49,24 +63,17 @@ def media(tmp_path):
     (root / "Movies" / "Sintel" / "Sintel.mp4").write_bytes(bytes(range(256)) * 8)
     (root / "TV" / "Show" / "Season 01").mkdir(parents=True)
     (root / "TV" / "Show" / "Season 01" / "e1.mp4").write_bytes(b"x" * 500)
-    radarr = FakeArr({"movie": [
-        _movie(1, "Sintel", "Sintel.mp4"),
-        _movie(2, "Big Buck", "Big Buck.mkv", codec="h264", audio="DTS"),
-        _movie(3, "Not Yet", "", has_file=False),
-    ]})
-    sonarr = FakeArr({
-        "series": [{"id": 7, "title": "Show", "year": 2020, "runtime": 30,
-                    "images": [{"coverType": "poster"}]}],
-        "episodefile?seriesId=7": [{"id": 70, "path": "/media/TV/Show/Season 01/e1.mp4",
-                                    "size": 500, "dateAdded": "2026-12-11T10:00:00Z",
-                                    "mediaInfo": {"videoCodec": "h264", "audioCodec": "AAC"}}],
-        "episode?seriesId=7": [
-            {"id": 701, "seasonNumber": 1, "episodeNumber": 1, "title": "Pilot",
-             "hasFile": True, "episodeFileId": 70},
-            {"id": 702, "seasonNumber": 1, "episodeNumber": 2, "title": "Missing",
-             "hasFile": False, "episodeFileId": 0},
-        ]})
-    return MediaLibrary(radarr, sonarr, {"/media": root}, tmp_path / "art")
+    films = [_movie(1, "Sintel", "Sintel.mp4"),
+             _movie(2, "Big Buck", "Big Buck.mkv", codec="h264", audio="DTS"),
+             _movie(3, "Not Yet", "", has_file=False)]
+    show = {"id": 7, "title": "Show", "year": 2020, "runtime": 30, "images": [{"coverType": "poster"}]}
+    parts = {7: ([{"id": 701, "seasonNumber": 1, "episodeNumber": 1, "title": "Pilot",
+                   "hasFile": True, "episodeFileId": 70},
+                  {"id": 702, "seasonNumber": 1, "episodeNumber": 2, "title": "Missing",
+                   "hasFile": False, "episodeFileId": 0}],
+                 [{"id": 70, "path": "TV/Show/Season 01/e1.mp4", "size": 500, "dateAdded": "2026-12-11T10:00:00Z",
+                   "mediaInfo": {"videoCodec": "h264", "audioCodec": "AAC"}}])}
+    return MediaLibrary(FakeList(root, films, [show], parts), tmp_path / "art")
 
 
 @pytest.fixture
@@ -110,8 +117,6 @@ def test_catalog_lists_files_with_paths_hidden(media):
     assert media.movies["m1"]["file"]["playable"] and not media.movies["m2"]["file"]["playable"]
     assert media.movies["m1"]["runtime"] == 14 * 60
     assert list(media.series) == ["s7"] and list(media.episodes) == ["e701"]
-    assert media.local_path("/media/TV/Show/x.mp4").parts[-3:] == ("TV", "Show", "x.mp4")
-    assert media.local_path("/elsewhere/x.mp4") is None
 
 
 def test_media_api_progress_and_streaming(server):
@@ -119,7 +124,7 @@ def test_media_api_progress_and_streaming(server):
     status, _, body = call(f"{server}/api/media")
     data = json.loads(body)
     assert status == 200 and {m["id"] for m in data["movies"]} == {"m1", "m2"}
-    assert all("_path" not in m["file"] and "_arr" not in m for m in data["movies"])
+    assert all("_path" not in m["file"] and "_art" not in m for m in data["movies"])
     assert data["series"][0]["episode_count"] == 1 and data["continue"] == []
 
     status, headers, body = call(f"{server}/media/file/m1", headers={"Range": "bytes=10-19"})
@@ -146,18 +151,16 @@ def test_media_api_progress_and_streaming(server):
 
 
 def _show(sid, title, episodes, runtime=30):
-    """Sonarr's answers for a series; ``episodes``: [(id, season, episode, file id)]."""
-    return {f"episodefile?seriesId={sid}": [
-                {"id": f, "path": f"/media/TV/{title}/{f}.mp4", "size": 500, "dateAdded": f"2026-12-{sid:02}T10:00:00Z",
-                 "mediaInfo": {"videoCodec": "h264", "audioCodec": "AAC"}} for f in dict.fromkeys(e[3] for e in episodes)],
-            f"episode?seriesId={sid}": [
-                {"id": i, "seasonNumber": s, "episodeNumber": n, "title": f"{title} {s}x{n}", "hasFile": True,
-                 "episodeFileId": f} for i, s, n, f in episodes]}
+    """A show's ``parts`` in a FakeList; ``episodes``: [(id, season, episode, file id)]."""
+    return {sid: ([{"id": i, "seasonNumber": s, "episodeNumber": n, "title": f"{title} {s}x{n}", "hasFile": True,
+                    "episodeFileId": f} for i, s, n, f in episodes],
+                  [{"id": f, "path": f"TV/{title}/{f}.mp4", "size": 500, "dateAdded": f"2026-12-{sid:02}T10:00:00Z",
+                    "mediaInfo": {"videoCodec": "h264", "audioCodec": "AAC"}} for f in dict.fromkeys(e[3] for e in episodes)])}
 
 
 def test_a_show_goes_on_where_it_was_left(server, media):
-    # Out of order as Sonarr may send them, with a special, and 1x2 and 1x3 in one file.
-    media.sonarr.responses.update(_show(7, "Show", [(5, 2, 1, 50), (3, 1, 3, 20), (2, 1, 2, 20), (1, 1, 1, 10), (9, 0, 1, 90)]))
+    # With a special, and 1x2 and 1x3 in one file.
+    media.own.parts.update(_show(7, "Show", [(9, 0, 1, 90), (1, 1, 1, 10), (2, 1, 2, 20), (3, 1, 3, 20), (5, 2, 1, 50)]))
     call = _signed_in(server)
 
     def after(*watched):
@@ -195,7 +198,7 @@ console.log(JSON.stringify(all.map(e => (episodeAfter(all, e) || {}).id || null)
 
 def test_art_is_fetched_once(media):
     assert media.art("m1", "poster") == media.art("m1", "poster")
-    assert media.radarr.covers == 1
+    assert media.own.covers == 1
     assert media.art("e701", "poster").endswith(b"poster")  # an episode uses its series' poster
 
 
@@ -271,7 +274,7 @@ def test_restricted_movies_and_episodes_disappear(tmp_path, media):
         assert walt(f"{base}/api/media/series/s7")[0] == 404
         assert json.loads(ben(f"{base}/api/media/series/s7")[2])["series"]["episode_count"] == 1
         # In one file with an episode this login may see, only that one is listed, by itself.
-        media.sonarr.responses.update(_show(7, "Show", [(701, 1, 1, 70), (702, 1, 2, 70)]))
+        media.own.parts.update(_show(7, "Show", [(701, 1, 1, 70), (702, 1, 2, 70)]))
         media.refresh(force=True)
         rows = {who: json.loads(call(f"{base}/api/media/series/s7")[2])["episodes"]
                 for who, call in (("ben", ben), ("walt", walt))}
@@ -307,7 +310,7 @@ def _wait(call, url, want, timeout=60):
 
 @pytest.fixture
 def big(tmp_path):
-    """A library with one '4K' film (a tiny real video Radarr calls 3840x2160)."""
+    """A library with one '4K' film (a tiny real video the list calls 3840x2160)."""
     if shutil.which("ffmpeg") is None:
         pytest.skip("needs ffmpeg")
     root = tmp_path / "big"
@@ -320,8 +323,7 @@ def big(tmp_path):
     movie = _movie(5, "Wide", "Wide.mp4")
     movie["movieFile"]["size"] = 40 * 1024 ** 3
     movie["movieFile"]["mediaInfo"]["resolution"] = "3840x2160"
-    media = MediaLibrary(FakeArr({"movie": [movie, _movie(1, "Sintel", "Sintel.mp4")]}), None,
-                         {"/media": root}, tmp_path / "art")
+    media = MediaLibrary(FakeList(root, [movie, _movie(1, "Sintel", "Sintel.mp4")]), tmp_path / "art")
     (root / "Movies" / "Sintel").mkdir(parents=True)
     (root / "Movies" / "Sintel" / "Sintel.mp4").write_bytes(b"s" * 2048)
     return media, src
@@ -371,7 +373,7 @@ def test_big_film_downloads_as_a_phone_copy(tmp_path, big):
         # The library mounted somewhere else keeps its copy.
         moved = tmp_path / "moved"
         shutil.copytree(src.parents[2], moved, copy_function=shutil.copy2)
-        media.path_map = {"/media": moved}
+        media.own.root = moved
         media.refresh(force=True)
         assert json.loads(call(f"{base}/api/media/m5/download")[2])["copy"]["state"] == "ready"
         src = moved / "Movies" / "Wide" / "Wide.mp4"
