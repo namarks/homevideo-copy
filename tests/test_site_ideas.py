@@ -15,7 +15,7 @@ const at = (kind, year, more = {}) => ({ kind, date: `${year}-06-01`, year, titl
 const items = [at("video", 1994, { occasions: ["Christmas"], people: ["Greta Vance"] }), at("photo", 1994, { area: "Lakeside, Maine" }),
   at("photo", 2004, { area: "Lakeside, Maine", people: ["Greta Vance"], w: 4, h: 3 }), at("photo", 2005, { area: "Grovetown, Ohio" }),
   at("document", 2004, { people: ["Greta Vance"] })];
-const people = [{ name: "Greta Vance", n: 9 }, { name: "Gilbert Vance", n: 20, more: ["Pop"] }, { name: "Åsa Reed", n: 1 }];
+const people = [{ name: "Greta Vance", n: 9, born: "b. 1950" }, { name: "Gilbert Vance", n: 20, more: ["Pop"] }, { name: "Åsa Reed", n: 1 }];
 const ideas = m.ideasOf(items, people);
 const ask = (q, n) => { const r = m.ideasFor(ideas, q, n); return [r.kept, r.list.map(i => i.label)]; };
 """
@@ -45,4 +45,6 @@ def test_what_choosing_one_asks_for_and_what_stands_for_it():
     assert out[0]["cover"]["year"] == 2004  # (the one with someone on it)
     # A letter never stands for a year, though someone is named in it.
     assert _run("ideas.find(i => i.label === '2004').cover.kind") == "photo"
+    # Two relatives of one name are told apart by birth year.
+    assert _run("ideas.filter(i => i.kind === 'person').map(i => i.note)") == ["Person · b. 1950", "Person", "Person"]
     assert out[1] == ["Gilbert Vance", "Greta Vance", "Lakeside, Maine", "Christmas"]

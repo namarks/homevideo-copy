@@ -101,7 +101,7 @@ export async function openPeople(who, pid = null, tab = "named") {
 }
 
 // A birth year beside a name, unless the name says it already ("Oscar Calloway (b. 1920)").
-const bornMark = p => p.born && !p.name.includes(`(b. ${p.born})`) ? `b. ${p.born}` : "";
+export const bornMark = p => p.born && !p.name.includes(`(b. ${p.born})`) ? `b. ${p.born}` : "";
 // Whose page is open, as a request says it: by id where the site knows them as a
 // person (the id decides; the name here can be one they had a moment ago).
 const me = d => (d.id != null ? { name: d.name, name_id: d.id } : { name: d.name });
