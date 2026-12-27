@@ -13,17 +13,19 @@ import { ideasFor, ideasOf, usualIdeas } from "./ideas.js";
 const setup = [];
 export default function init() { for (const run of setup) run(); }
 
-// What there is to look for, found once and again when the library or the people changed.
-let known = { scenes: null, items: null, people: null, ideas: [] };
+// What there is to look for, found once and again when the library, the people or what
+// is left out changed (`setScenes` makes ``byId`` afresh with every change to a video or photo).
+let known = { ideas: [] };
 function allIdeas() {
   const people = pp.list ? pp.list.named : null;
-  if (known.scenes !== state.scenes || known.items !== state.items || known.people !== people) {
+  const out = [...state.hideCls].sort().join();
+  if (known.byId !== state.byId || known.items !== state.items || known.people !== people || known.out !== out) {
     const list = state.scenes.filter(s => !s.blank).concat(state.items.filter(x => photoShown(x, state.hideCls)));
     // (What someone is called at home finds them too: "Pop".)
     const called = name => Object.entries(state.vocab.aliases || {}).filter(([, n]) => n === name).map(([a]) => a);
     const who = people ? people.map(p => ({ name: p.name, n: (p.videos || 0) + (p.photos || 0), more: called(p.name), cover: p.cover }))
       : (state.vocab.names || []).map(name => ({ name, n: 1, more: called(name) }));
-    known = { scenes: state.scenes, items: state.items, people, ideas: ideasOf(list, who, shortName) };
+    known = { byId: state.byId, items: state.items, people, out, ideas: ideasOf(list, who, shortName) };
   }
   return known.ideas;
 }
