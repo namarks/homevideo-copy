@@ -40,13 +40,13 @@ def test_searches_are_tried_on_copies_and_scored(tmp_path):
     assert "2 searches: right one first in 1, among the first five in 1; opened at the moment in 1 of 1" in r.stdout
     assert kept() == before
 
-    # In the page's own order: the oldest first, not as the tapes are numbered.
+    # In the page's own order: the newest first (undated last), not as the tapes are numbered.
     def dates(scenes):
-        return [s["date"] if s["year"] else "9999" for s in scenes]
-    assert dates(scenes) != sorted(dates(scenes))
+        return [s["date"] if s["year"] else "" for s in scenes]
+    assert dates(scenes) != sorted(dates(scenes), reverse=True)
     (tmp_path / "searches").write_text(json.dumps({"q": "e"}) + "\n")
     r = subprocess.run([sys.executable, SCRIPT, root / "out", "--db", root / "site.db", "--faces", root / "faces.db",
                         "--searches", tmp_path / "searches", "--top", "999"], capture_output=True, text=True)
     by_id = {s["id"]: s for s in scenes}
     found = [by_id[line.split()[0]] for line in r.stdout.splitlines() if line.startswith("  ")]
-    assert len(found) > 5 and dates(found) == sorted(dates(found))
+    assert len(found) > 5 and dates(found) == sorted(dates(found), reverse=True)
