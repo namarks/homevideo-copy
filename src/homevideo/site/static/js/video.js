@@ -372,7 +372,7 @@ export function closeScene(push = true) {
   $("#scene").hidden = true;
   document.body.classList.remove("noscroll");
   if (push) history.pushState(null, "", hashFor(null));
-  if (state.home) renderHome();  // "Continue watching" now has this one
+  if (state.home) renderHome();  // "Pick up where you left off" now has this one
 }
 
 /** Open the next (``dir`` 1) or previous video of the list it came from (see

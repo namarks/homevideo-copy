@@ -120,7 +120,12 @@ export async function loadItems(quiet = false) {
     }
     state.itemsSettled = !(r && r.warming);
     rows = r && (r.items || []).map(itemRow);
-  } catch (e) { if (!quiet) state.items = []; return; }
+  } catch (e) {
+    if (quiet) return;
+    state.items = [];
+    if (state.itemsSettled === undefined) { state.itemsSettled = false; redraw(); }  // (Home waits for them no longer)
+    return;
+  }
   if (rows) {
     const before = state.items;
     state.items = rows;

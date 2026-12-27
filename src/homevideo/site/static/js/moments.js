@@ -37,6 +37,14 @@ export function leadsOf(list, most = 3) {
   return out;
 }
 
+/** What Home opens on when nothing is from this time of year: a dated picture with people
+ * in it, another one each day (``turn``). */
+export function memoryOf(all, turn) {
+  const list = all.filter(x => x.year && (itemKind(x) === "video" || itemKind(x) === "photo"));
+  const best = [x => x.people.length && wide(x), x => x.people.length, () => true].map(f => list.filter(f)).find(l => l.length);
+  return best ? best[(turn * 7919) % best.length] : null;
+}
+
 // Which regions ("Maine" of "Lakeside, Maine") were home in a year: the one with
 // photos on the most days, and any other with nearly as many (a year of moving).
 function homesOf(days) {

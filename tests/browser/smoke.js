@@ -80,6 +80,27 @@ async function desktop(browser) {
     .catch(() => { throw new Error("Home has no trips or faces"); });
   await at(page, "", "Home should be the bare address");
 
+  step = "Home opens on one large picture: its button opens it, the bar over it turns solid below it";
+  // (Which one depends on the day the test runs: this day in past years, or a memory.)
+  await shown(page, "#homepage .hero .hero-cap h2");
+  const hero = await page.evaluate(() => {
+    const h = document.querySelector("#homepage .hero").getBoundingClientRect(), t = document.querySelector("#top").getBoundingClientRect();
+    return { top: h.top - t.top, right: t.right - h.right, when: document.querySelector(".hero-cap small").textContent };
+  });
+  check(Math.abs(hero.top) < 2 && Math.abs(hero.right) < 2, `the large picture does not fill the top of the page: ${JSON.stringify(hero)}`);
+  check(/^(On this day|Around this time of year), \d+ years? ago$|^A memory from /.test(hero.when), `the large picture says "${hero.when}"`);
+  const barLies = () => page.evaluate(() => getComputedStyle(document.querySelector("#top")).backgroundImage !== "none");
+  check(await barLies(), "the top bar does not lie over the picture");
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await page.waitForFunction(() => document.body.classList.contains("hero-past"));
+  check(!await barLies(), "past the picture, the top bar is still see-through");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForFunction(() => !document.body.classList.contains("hero-past"));
+  await page.click("#homepage .hero-go");
+  await at(page, /^#(scene|item)=/, "the large picture's button does not open it");
+  await page.goBack();
+  await shown(page, "#homepage .hero-go");
+
   step = "Home's rows: whole cards, and an arrow shows the next ones";
   const wideView = page.viewportSize();
   await page.setViewportSize({ width: 720, height: 800 });  // (the demo's few faces all fit on a wide page)
@@ -204,7 +225,7 @@ async function desktop(browser) {
   await page.selectOption("#sort", "old");
 
   step = "a video from a Home row: Next goes on through that row, not the video's tape";
-  // Two videos half watched (one from the middle of the list) make a Continue watching row.
+  // Two videos half watched (one from the middle of the list) make a "Pick up where you left off" row.
   const half = [ids[ids.length - 1], ids[Math.floor(ids.length / 2)]];
   const saveAt = (sids, done) => page.evaluate(async ([list, done]) => {
     for (const sid of list) await fetch("/api/progress", { method: "POST", credentials: "same-origin",
@@ -215,11 +236,11 @@ async function desktop(browser) {
   await page.goto(base + "/");
   await shown(page, '#homepage [data-home-row="continue"] .hcard');
   const row = await page.$$eval('#homepage [data-home-row="continue"] [data-home-scene]', els => els.map(e => e.dataset.homeScene));
-  check(row.length === 2, `Continue watching has ${row.length} videos`);
+  check(row.length === 2, `"Pick up where you left off" has ${row.length} videos`);
   await page.click(`#homepage [data-home-row="continue"] [data-home-scene="${row[0]}"]`);
   await shown(page, "#scene");
   const rowPos = await page.textContent("#scene-pos");
-  check(rowPos === "Video 1 of 2 in Continue watching", `the position says "${rowPos}"`);
+  check(rowPos === "Video 1 of 2 in what you were watching", `the position says "${rowPos}"`);
   await page.click("#scene-next");
   await at(page, new RegExp(`scene=${encodeURIComponent(row[1])}(&|$)`), "Next did not open the row's second video");
   check(await page.locator("#scene-next").isDisabled(), "Next is not off at the end of the row");
@@ -229,7 +250,7 @@ async function desktop(browser) {
   await page.goBack();
   await shown(page, "#scene");
   const backPos = await page.textContent("#scene-pos");
-  check(backPos === "Video 2 of 2 in Continue watching", `after Back the position says "${backPos}"`);
+  check(backPos === "Video 2 of 2 in what you were watching", `after Back the position says "${backPos}"`);
   await page.keyboard.press("Escape");
   await gone(page, "#scene");
   await saveAt(half, true);
@@ -2083,15 +2104,26 @@ async function ownThings(browser) {
   step = "My things: private and shared, and who sees it in words";
   const page = await open(browser, "walt", devices["iPhone 13"]);
   const tabs = p => p.evaluate(() => [...document.querySelectorAll("#tabbar [data-go]")].filter(b => b.offsetWidth).map(b => b.innerText.trim()).join(", "));
-  check(await tabs(page) === "Home, Library, Add, My things, More", `the phone's tab bar has ${await tabs(page)}`);
-  await shown(page, '#homepage .who-choice.private:has-text("2 things only you and Ben see")');
-  await page.click('#homepage .who-choice.shared');
-  await at(page, /mine=Shared/, "Home does not lead to what is shared");
+  check(await tabs(page) === "Home, Library, People, Add, More", `the phone's tab bar has ${await tabs(page)}`);
+  // Over the large picture: a greeting, the search behind a button, and who is signed in.
+  await shown(page, '#top-hello:has-text(", Walt")');
+  check(!await page.locator("#q").isVisible(), "the search box is not folded away on a phone's Home");
+  await page.click("#q-open");
+  await shown(page, "#q");
+  check(await page.evaluate(() => document.activeElement.id) === "q", "the search button does not put the cursor in the box");
+  await page.fill("#q", "birthday");
+  await shown(page, "main.results .card[data-open]");
+  await page.goBack();
+  await shown(page, "#homepage .hero");
+  await page.click("#tabbar [data-go=people-open]");
+  await shown(page, "#people");
+  check(await page.getAttribute("#tab-people", "aria-current") === "page", "People is not marked in the tab bar");
   await page.click("#tabbar [data-go=library]");
-  await at(page, "#lib=1", "Library is still only My things");
-  await page.click("#tabbar [data-go=mine]");
+  await at(page, "#lib=1", "Library is not the library");
+  await page.click("#me-btn");
+  await page.click("#mine-more");
   await shown(page, "#mine-head");
-  check(await page.getAttribute("#tab-mine", "aria-current") === "page", "My things is not marked in the tab bar");
+  check(await page.getAttribute("#tabbar [data-go=me-btn]", "aria-current") === "page", "My things, under More, does not mark More");
   await at(page, /mine=Private&mine=Shared/, "My things is not in the address");
   await page.goBack();
   await at(page, "#lib=1", "Back from My things is not the library they came from");
@@ -2216,11 +2248,6 @@ async function ownThings(browser) {
 async function addThings(browser) {
   step = "Add: nothing is sent before they say who can see it";
   const page = await open(browser, "walt", devices["iPhone 13"]);
-  await page.click("#homepage [data-add-label]");
-  await shown(page, "#add [data-add=files]");
-  await at(page, /view=add/, "Add, opened from Home, is not in the address");
-  await page.goBack();
-  await gone(page, "#add");
   await page.click("#tabbar [data-go=add-open]");
   await shown(page, "#add [data-add=files]");
   await at(page, /view=add/, "Add is not in the address");

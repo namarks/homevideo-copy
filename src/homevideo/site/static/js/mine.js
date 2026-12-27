@@ -32,12 +32,11 @@ export const emptyMine = () => (state.picked.mine.has(MINE[0]) ? "What you add a
 /** The menu's entry, for whoever has something there or may add it, and the heading over the page. */
 export function renderMine() {
   const mine = myThings(), picked = state.picked.mine;
-  // The phone's tab bar has five places: Add and My things take those of People and Family
-  // trees, which are under More then.
+  // The phone's tab bar has five places: Add takes that of Family trees, which is under
+  // More then, with My things.
   const has = !!state.adding || !!mine.length;
-  $("#mine-group").hidden = $("#tab-mine").hidden = $("#tree-more").hidden = $("#explain-open").hidden = !has;
-  $("#tab-tree").hidden = has;
-  $("#people-more").hidden = !($("#tab-people").hidden = !!state.adding);
+  $("#mine-group").hidden = $("#mine-more").hidden = $("#explain-open").hidden = !has;
+  $("#tree-more").hidden = !($("#tab-tree").hidden = !!state.adding);
   markTabs();
   showAddEntry();
   markPlace();

@@ -1,7 +1,7 @@
 // home.js: Home, the side menu and the name menu.
 // One of the page's files (browser modules, no build step): main.js loads them all.
 
-import { FAVORITES, KIND_LABELS, cardsAcross, coverAt, itemKind, matches, mineOf, onThisDay, photoShown, spotOf, stepTo, typeOf } from "./search.js";
+import { FAVORITES, KIND_LABELS, cardsAcross, coverAt, itemKind, matches, onThisDay, photoShown, spotOf, stepTo, typeOf } from "./search.js";
 import { $, enc, esc, state } from "./core.js";
 import { api } from "./session.js";
 import { fmtDur, itemCard, setPlayList, shortName, showKind, showOnly, thumbUrl, whoWhere } from "./library.js";
@@ -14,10 +14,8 @@ import { SECTIONS, closeFacet, openSection, placeOf } from "./nav.js";
 import { albumRows, showAlbum } from "./albums.js";
 import { secondScans } from "./stacks.js";
 import { countWords, notInTitle } from "./layout.js";
-import { MINE, onlySee, ownerName, sharedWithMe } from "./owners.js";
-import { addLabel } from "./add.js";
-import { myThings } from "./mine.js";
-import { coversOf, decadesOf, leadsOf, listOf, outings, spanLabel } from "./moments.js";
+import { ownerName, sharedWithMe } from "./owners.js";
+import { coversOf, decadesOf, leadsOf, listOf, memoryOf, outings, spanLabel } from "./moments.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -55,7 +53,7 @@ function homeContinue() {
     .map(([k, v]) => ({ s: state.byId.get(k.slice(6)), at: v.position, of: v.duration }));
 }
 
-// A video in "Continue watching", with where this login stopped in it.
+// A video in "Pick up where you left off", with where this login stopped in it.
 function contCard({ s, at, of }) {
   return `<a class="card hcard" href="#scene=${enc(s.id)}" data-home-scene="${esc(s.id)}" data-t="${at}">
       <div class="thumb"><img loading="lazy" decoding="async" src="${thumbUrl(s)}" alt=""><progress class="hprog" max="100" value="${Math.min(100, Math.round(100 * at / (of || 1)))}" aria-label="Watched so far"></progress><span class="dur">${fmtDur(Math.max(0, of - at))} left</span></div>
@@ -69,38 +67,38 @@ function picOf(x, size = "thumb") {
 }
 const picture = (x, size) => `<img loading="lazy" decoding="async" src="${picOf(x, size)}" alt="" data-drop-broken>`;
 
-// This day in past years: one large picture (a family video when there is one) and
-// two beside it, each from another year.
-function leadHtml(day, today) {
-  const leads = leadsOf(day.list);
-  homeRows["day-videos"] = day.list.filter(x => itemKind(x) === "video");
-  return leads.map((x, i) => {
-    const video = itemKind(x) === "video", ago = today.getFullYear() - x.year;
-    const of = day.list.filter(y => itemKind(y) === "photo" && y.year === x.year);
-    const row = video ? "day-videos" : `day-${x.year}`;
-    if (!video) homeRows[row] = of;
-    const who = x.people.slice(0, 3).map(shortName), town = x.area ? x.area.split(",")[0] : "";
-    // (A second picture of one year's photos: how many there are has been said.)
-    const again = !video && leads.slice(0, i).some(y => itemKind(y) === "photo" && y.year === x.year);
-    const title = x.caption || x.title || [listOf(who), town && `in ${town}`].filter(Boolean).join(" ") || "Photos from this day";
-    const when = i ? `${x.year} · ${video ? "video" : countWords(of)}`
-      : `${ago === 1 ? "1 year" : `${ago} years`} ago · ${x.year}${video ? "" : ` · ${countWords(of)}`}`;
-    return `<a class="hlead" href="#${video ? "scene" : "item"}=${enc(x.id)}" ${video ? "data-home-scene" : "data-home-item"}="${esc(x.id)}" data-home-row="${row}" data-home-from="On this day">
-        ${picture(x, "large")}${video || x.clip ? `<i class="hplay" aria-hidden="true">▶</i>` : ""}<span class="hcap"><b>${esc(title.charAt(0).toUpperCase() + title.slice(1))}</b>${again ? "" : `<small>${when}</small>`}</span></a>`;
-  }).join("");
-}
-
-// On a phone, first of all: adding something, and where one's own things are. (On a
-// computer the side menu says the same.)
-function mineHtml() {
-  const mine = myThings();
-  if (!state.adding && !mine.length) return "";
-  const [kept, shown] = MINE.map(v => mine.filter(s => mineOf(s) === v));
-  const things = l => `${l.length.toLocaleString()} ${l.length === 1 ? "thing" : "things"}`;
-  const tile = (i, icon, note) => `<button type="button" class="who-choice ${i ? "shared" : "private"}" data-mine="${esc(MINE[i])}"><span aria-hidden="true">${icon}</span><span><b>${esc(MINE[i])}</b><small>${esc(note)}</small></span><span class="hm-go" aria-hidden="true">›</span></button>`;
-  return `<div class="hmine hphone">${state.adding ? `<button type="button" class="primary add-big" data-home-go="add-open" data-add-label>${esc(addLabel())}</button>` : ""}
-    ${mine.length ? tile(0, "🔒", `${things(kept)} ${onlySee(kept)} see`) + tile(1, "👥", `${things(shown)} others see too`)
-      : `<p class="muted">You choose who can see them. <button type="button" class="link" data-home-go="explain-open">Who can see what</button></p>`}</div>`;
+// What Home opens on: one large picture to play or look through, from this day in past years
+// (or the days around it; from any time when nothing is). { html: "" } for an empty library.
+function heroHtml(all, today) {
+  // (Of what makes a picture here: a letter of this day must not hide the photos around it.)
+  const day = onThisDay(all.filter(x => ["video", "photo"].includes(itemKind(x))), today, Infinity, Infinity);
+  let x = leadsOf(day.list, 1)[0];
+  // (Not before the photos are here, unless a video of this day leads whatever they are:
+  // the picture would change under a finger.)
+  if (!(x && day.exact && itemKind(x) === "video") && state.photosOn && state.itemsSettled === undefined && !state.items.length)
+    return `<section class="hero wait" aria-hidden="true"></section>`;
+  const found = !!x;
+  x = x || memoryOf(all, Math.floor(today / 864e5));
+  if (!x) return "";
+  const video = itemKind(x) === "video", ago = today.getFullYear() - x.year, years = `${ago === 1 ? "1 year" : `${ago} years`} ago`;
+  const when = !found ? `A memory from ${x.date_label || x.year}` : `${day.exact ? "On this day" : "Around this time of year"}, ${years}`;
+  // What its button goes through: the videos of the day (of each year), or that year's photos.
+  const row = video ? (found ? day.list.filter(y => itemKind(y) === "video") : [x])
+    : (found ? day.list : all).filter(y => itemKind(y) === "photo" && y.year === x.year && (found || String(y.date).slice(0, 10) === String(x.date).slice(0, 10)));
+  homeRows.hero = row;
+  const who = x.people.slice(0, 3).map(shortName), town = x.area ? x.area.split(",")[0] : "";
+  const title = x.caption || x.title || [listOf(who), town && `in ${town}`].filter(Boolean).join(" ") || (found ? "Photos from this day" : "From the family album");
+  const go = `${video ? "data-home-scene" : "data-home-item"}="${esc(x.id)}" data-home-from="${found && day.exact ? "On this day" : "From the family album"}"`;
+  const monthDay = `${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const onDay = found && day.exact ? all.filter(y => matches(y, { days: new Set([monthDay]) }, [])).length : 0;  // (as the library counts them)
+  const play = video ? (row.length > 1 ? "Play the day" : "Play") : row.length > 1 ? `Look at the ${countWords(row)}` : "Open the photo";
+  const src = picOf(x, "large"), tall = !video && !(x.w > x.h);
+  return `<section class="hero${tall ? " tall" : ""}" data-home-row="hero" aria-label="${esc(when)}">
+      ${tall ? `<img class="hero-back" src="${src}" alt="" data-drop-broken>` : ""}<img class="hero-pic" src="${src}" alt="" fetchpriority="high" data-drop-broken>
+      <a class="hero-all" href="#${video ? "scene" : "item"}=${enc(x.id)}" ${go} data-play tabindex="-1" aria-hidden="true"></a>
+      <div class="hero-cap"><small>${esc(when)}</small><h2>${esc(title.charAt(0).toUpperCase() + title.slice(1))}</h2>
+        <div class="hero-do"><button type="button" class="hero-go" ${go} data-play>${video ? `<i aria-hidden="true">▶</i>` : ""}${esc(play)}</button>${onDay > 1
+    ? `<button type="button" class="hero-more" data-home-days="${monthDay}">See all ${onDay.toLocaleString()}</button>` : ""}</div></div></section>`;
 }
 
 // What the others shared with this login in the last weeks, the newest first, and in words
@@ -144,17 +142,8 @@ export function renderHome() {
   const videos = state.scenes.filter(s => !s.blank), again = secondScans(state.items), here = state.items.filter(x => !again.has(x.id));
   const items = here.filter(x => photoShown(x, state.hideCls));  // (as the library shows them)
   const all = videos.concat(items);
-  const section = (title, body, { note = "", more = "", cls = "" } = {}) => body
-    ? `<section class="hsec${cls}"><div class="hsec-h"><h2>${title}</h2>${note ? `<span class="muted">${note}</span>` : ""}${more}</div>${body}</section>` : "";
-
-  // This day in past years (or the days around it, when nothing is from this one).
-  // (Of what makes a picture here: a letter of this day must not hide the photos around it.)
-  const day = onThisDay(all.filter(x => ["video", "photo"].includes(itemKind(x))), today, Infinity, Infinity), leads = leadHtml(day, today);
-  const monthDay = `${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const dayTitle = !leads ? "" : day.exact ? `On this day, ${today.toLocaleDateString("en-US", { month: "long", day: "numeric" })}` : "Around this time of year";
-  const onDay = all.filter(x => matches(x, { days: new Set([monthDay]) }, [])).length;  // (as the library counts them)
-  const dayAll = leads && day.exact && onDay > 3
-    ? `<button type="button" class="link" data-home-days="${monthDay}">See all ${onDay.toLocaleString()}</button>` : "";
+  const section = (title, body, { note = "", more = "", cls = "", from = "" } = {}) => body
+    ? `<section class="hsec${cls}"${from ? ` data-from="${from}"` : ""}><div class="hsec-h"><h2>${title}</h2>${note ? `<span class="muted">${note}</span>` : ""}${more}</div>${body}</section>` : "";
 
   const [freshSays, fresh] = freshHtml(here, today);
   const cont = homeContinue();
@@ -186,13 +175,17 @@ export function renderHome() {
     .concat(state.moviesPage ? [tile(`data-watch="movies"`, "Movies"), tile(`data-watch="shows"`, "TV shows")] : [])
     .concat(albumRows().map(([t, n]) => tile(`data-home-album="${esc(t)}"`, `${t === FAVORITES ? "♥ " : ""}${t}`, n))).join("");
 
-  el.innerHTML = `
-      <div class="hhead"><h1>${hello}${first ? `, ${esc(first)}` : ""}</h1>
-        ${mineHtml()}
-        ${dayTitle ? `<p class="muted">${dayTitle}${dayAll}</p>` : ""}</div>
-      ${leads ? `<div class="hleads">${leads}</div>` : ""}
-      ${section("New from the family", fresh && `<p class="hsays">${esc(freshSays)}</p>${fresh}`)}
-      ${section("Continue watching", cont.length ? stepped(`<div class="hrow" data-home-row="continue">${cont.map(contCard).join("")}</div>`) : "")}
+  // (The large picture stays as it is while the rest is drawn again: it would blink.)
+  const hero = heroHtml(all, today);
+  if (!el.firstElementChild) el.innerHTML = `<h1></h1><div class="hero-slot"></div><div class="hbody"></div>`;
+  const [h1, slot, body] = el.children;
+  h1.textContent = $("#top-hello").textContent = `${hello}${first ? `, ${first}` : ""}`;
+  if (slot.dataset.is !== hero) { slot.dataset.is = hero; slot.innerHTML = hero; }
+  document.body.classList.toggle("has-hero", !!hero);
+  heroPast();
+  body.innerHTML = `
+      ${section("Pick up where you left off", cont.length ? stepped(`<div class="hrow" data-home-row="continue">${cont.map(contCard).join("")}</div>`) : "", { from: "what you were watching" })}
+      ${section(esc(freshSays), fresh, { cls: " hfresh", from: "New from the family" })}
       ${section("Family", facesHtml, { more: `<button type="button" class="link" data-home-go="people-open">Everyone</button><button type="button" class="link" data-home-go="tree-open">Family trees</button>` })}
       ${section("Go to a time", decadesHtml)}
       ${section("Trips and big days", tripsHtml, { note: "Found from the photos themselves" })}
@@ -258,6 +251,19 @@ setup.push(() => {
   }, true);
 });
 
+// The top bar lies over the large picture until the page has moved past it.
+function heroPast() {
+  const hero = $("#homepage .hero"), top = $("#top").offsetHeight;
+  document.body.classList.toggle("hero-past", !!hero && window.scrollY > hero.offsetHeight - top);
+}
+
+setup.push(() => {
+  window.addEventListener("scroll", () => { if (state.home) heroPast(); }, { passive: true });
+  // On a phone's Home the search is a button, which opens the box.
+  $("#q-open").addEventListener("click", () => { document.body.classList.add("searching"); $("#q").focus(); });
+  $("#q").addEventListener("blur", () => { if (!$("#q").value) document.body.classList.remove("searching"); });
+});
+
 // Shows Home in place of the grid and its filters (or the other way round).
 export function applyHome() {
   const el = $("#homepage");
@@ -268,7 +274,7 @@ export function applyHome() {
   if (state.home) {
     renderHome();
     renewPeople();
-  } else if (was) el.innerHTML = "";
+  } else if (was) { el.innerHTML = ""; document.body.classList.remove("has-hero", "searching"); }
   syncNav();
 }
 
@@ -284,10 +290,11 @@ setup.push(() => {
       // Next and Keep playing go on through this row (another year, another tape),
       // not the rest of the video's tape.
       const rowEl = t.closest("[data-home-row]"), name = rowEl && rowEl.dataset.homeRow;
-      const sec = t.closest(".hsec"), title = ds.homeFrom || (sec && sec.querySelector("h2").textContent.trim());
+      const sec = t.closest(".hsec"), title = ds.homeFrom || (sec && (sec.dataset.from || sec.querySelector("h2").textContent.trim()));
       setPlayList(((name && homeRows[name]) || []).map(x => x.id), title ? `in ${title}` : "in this row");
       openScene(ds.homeScene);
       const at = +ds.t || 0, v = $("#video");
+      if (ds.play !== undefined) v.play().catch(() => { /* the player's own button is there */ });
       if (at > 0) { const go = () => { v.currentTime = at; }; if (v.readyState >= 1) go(); else v.addEventListener("loadedmetadata", go, { once: true }); }
     } else if (ds.homeItem) {
       // Step through the row it was in, of its own kind.
