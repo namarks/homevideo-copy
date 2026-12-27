@@ -8,7 +8,7 @@ import {
   removeFace, renderIdle, saveFace, showFaceItem, skipFace, stopMoment, undoFace, unskipFaces
 } from "./faces.js";
 import { fmtDur, refresh, replaceScene } from "./library.js";
-import { nowTagFor, nowTagHtml, nowTagOpen, nowTick } from "./nowtag.js";
+import { nowTagClose, nowTagFor, nowTagHtml, nowTagOpen, nowTick } from "./nowtag.js";
 import { clipAt, closeScene, renderInfo, seekTo, tl } from "./video.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
@@ -284,6 +284,7 @@ setup.push(() => {
     const t = ev.target.closest && ev.target.closest("[data-naming]");
     if (!t) return;
     state.naming = !!t.dataset.naming;
+    if (!state.naming) nowTagClose();
     fillFaceRows();
   });
 });
