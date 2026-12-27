@@ -14,6 +14,10 @@ import { closeSections } from "./nav.js";
 import { loadItems } from "./library.js";
 import { showMine, whoChoice } from "./mine.js";
 import { sum } from "./uploads.js";
+import { partialDate } from "./search.js";
+import { refresh, setScenes } from "./library.js";
+import { fmtPartial } from "./people.js";
+import { HOW, sayWhen } from "./when.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -25,8 +29,8 @@ const WAITS = [2, 5, 15, 30, 60];  // seconds between tries when the connection 
 const PIECE_TIME = 5 * 60 * 1000;
 const WHOLE = 64 * 1024 * 1024;  // up to here a file is read at once, to compare it with one that is there
 // step: "pick" | "who" | "send" | "done". files: [{file, name, kind, url, have, state: "" |
-// "in" | "again" | "no", why}]. who: "" until they say, then private | logins | family.
-export const ad = { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, session: 0 };
+// "in" | "again" | "no", why, key: what the site calls it now}]. who: "" until they say, then private | logins | family.
+export const ad = { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, session: 0, when: "" };
 
 const extOf = name => (/\.[a-z0-9]{1,8}$/i.exec(name) || [""])[0].toLowerCase();
 const kindOf = name => Object.entries(state.adding.kinds).find(([, exts]) => exts.includes(extOf(name)))?.[0];
@@ -52,7 +56,7 @@ function closeAdd() {
 
 function startOver() {
   for (const f of ad.files) if (f.url) URL.revokeObjectURL(f.url);
-  Object.assign(ad, { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false });
+  Object.assign(ad, { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, when: "" });
 }
 
 /** What the ways in say: while something is being sent, how far it is (``short``: the tab bar). */
@@ -144,10 +148,24 @@ function sendHtml() {
     <button type="button" class="pillbtn" data-add="stop">Stop</button>`;
 }
 
+/** What was just added and doesn't say when it is from: old prints, papers. */
+const undated = () => ad.files.filter(f => f.state === "in" && f.key).map(f => state.items.find(x => x.key === f.key)).filter(x => x && !x.year);
+/** Asked once it is all here, where the one who knows is still looking at it. */
+function whenAsk() {
+  if (ad.when) return `<p class="who-line" role="status">✓ ${esc(ad.when)}</p>`;
+  const list = undated(), one = list.length === 1;
+  if (!list.length) return "";
+  return `<form class="add-when" id="add-when"><h3>${one ? "Do you know when it is from?" : `Do you know when ${list.length === ad.files.length ? "they" : `${list.length} of them`} are from?`}</h3>
+    <p class="muted">${one ? "It doesn't" : "They don't"} say, so ${one ? "it is" : "they are"} last in the library until someone does. ${HOW}${one ? "" : " For different years, open each one and choose Details."}</p>
+    <span class="add-when-row"><input name="date" placeholder="1978, or about 1978" autocomplete="off" aria-label="When ${one ? "it is" : "they are"} from"><button type="submit" class="primary">Save</button></span>
+    <p class="login-error" id="add-when-msg" role="alert"></p></form>`;
+}
+
 function doneHtml() {
   const inn = ad.files.filter(f => f.state === "in"), again = ad.files.filter(f => f.state === "again"), not = ad.files.filter(f => !f.state || f.state === "no");
   return `<h2>${inn.length ? `✓ ${esc(words(inn))} added` : again.length && !not.length ? "Already here" : "Nothing was added"}</h2>
     ${inn.length ? `<p class="who-line${ad.who === "private" ? " private" : ""}">${ad.who === "private" ? `<span aria-hidden="true">🔒</span> ` : ""}${esc(whoNow())}</p>` : ""}
+    ${whenAsk()}
     ${again.length ? `<p>You had added ${esc(words(again))} before. ${again.length === 1 ? "It is" : "They are"} still there, and who sees ${again.length === 1 ? "it" : "them"} has not changed.</p>` : ""}
     ${not.length ? `<div class="add-left"><b>${esc(words(not))} not added</b><ul>${not.slice(0, 20).map(f => `<li>${esc(f.name)}: ${esc(f.why || "stopped before it was sent")}</li>`).join("")}</ul>${not.length > 20 ? `<p>and ${not.length - 20} more</p>` : ""}
       <button type="button" class="pillbtn" data-add="retry">Try ${not.length === 1 ? "it" : "these"} again</button></div>` : ""}
@@ -228,7 +246,7 @@ async function sendOne(f) {
     let said = await start();
     // Something of theirs begins the same: is it all the same? A very large file is just sent.
     if (said.look) { about.sha256 = size <= WHOLE ? await sum(await read(f.file)) : ""; said = await start(); }
-    if (said.key) return "again";
+    if (said.key) { f.key = said.key; return "again"; }
     let at = 0, n = 0, same = true;
     for (const [bytes, digest] of said.sums) {
       if (!mine[n] || mine[n][0] !== bytes) { mine.length = n; mine[n] = [bytes, await sum(await read(f.file.slice(at, at + bytes)))]; }
@@ -249,7 +267,7 @@ async function sendOne(f) {
     if (at < size) continue;
     const pieces = await sum(new TextEncoder().encode(mine.slice(0, n).map(m => m[1]).join("\n")));
     const end = await ask(`${url}/finish`, json({ pieces, ...who }));
-    if (end.ok) return end.answer.again ? "again" : "in";
+    if (end.ok) { f.key = end.answer.key; return end.answer.again ? "again" : "in"; }
     changed(end);
   }
   throw new Error("It kept arriving damaged.");
@@ -286,6 +304,17 @@ setup.push(() => {
     const value = ev.target.value;
     render();
     $(`#add-body .add-people input[value="${CSS.escape(value)}"]`).focus();
+  });
+  body.addEventListener("submit", async ev => {
+    if (ev.target.id !== "add-when") return;
+    ev.preventDefault();
+    const at = partialDate(ev.target.date.value), list = undated(), button = ev.target.querySelector("button");
+    if (!at || !at.date) { $("#add-when-msg").textContent = HOW; return; }
+    button.disabled = true;
+    try { for (const x of list) await sayWhen(x, at); }
+    catch (e) { $("#add-when-msg").textContent = e.message; button.disabled = false; return; }
+    ad.when = `${list.length === 1 ? "It is" : "They are"} with ${at.about ? "about " : ""}${fmtPartial(at.date)} now.`;
+    setScenes(state.scenes); refresh(false); render();
   });
   picker.addEventListener("change", () => { const files = [...picker.files]; picker.value = ""; choose(files); });
   for (const kind of ["dragenter", "dragover"]) sheet.addEventListener(kind, ev => { ev.preventDefault(); sheet.classList.add("dropping"); });

@@ -380,6 +380,18 @@ CREATE TABLE IF NOT EXISTS photo_captions (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS photo_captions_photo ON photo_captions (photo_id, id);
+-- When the family says a photo is from (a scan of an old print carries no date, or the
+-- day it was scanned). A row per change; the newest row of a photo counts ('' = what
+-- the photo itself says).
+CREATE TABLE IF NOT EXISTS photo_dates (
+    id INTEGER PRIMARY KEY,
+    photo_id INTEGER NOT NULL,          -- faces.db media id
+    date TEXT NOT NULL,                 -- YYYY, YYYY-MM or YYYY-MM-DD
+    approximate INTEGER NOT NULL DEFAULT 0,
+    username TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS photo_dates_photo ON photo_dates (photo_id, id);
 -- Names an admin gave a movie's disc extras, and the row each is shown in. The
 -- latest row wins; an empty title or row leaves what the disc's listing says.
 CREATE TABLE IF NOT EXISTS extra_names (
@@ -1711,6 +1723,7 @@ class Store:
                 db.execute(f"DELETE FROM {table} WHERE item = ?", (item,))
             if kind == "photo":
                 for table, column in (("photo_captions", "photo_id"), ("photo_places", "photo_id"),
+                                      ("photo_dates", "photo_id"),
                                       ("photo_highlight", "media_id")):
                     db.execute(f"DELETE FROM {table} WHERE {column} = ?", (int(n),))
             elif kind == "doc":
@@ -2049,6 +2062,29 @@ class Store:
                 db.execute("INSERT INTO photo_captions (photo_id, caption, username, created_at)"
                            " VALUES (?, ?, ?, ?)", (photo_id, caption, username, time.time()))
         return caption
+
+    def photo_dates(self) -> dict[int, tuple[str, bool]]:
+        """media id -> (when the family says the photo is from, whether that is only
+        about right), of the photos somebody said it of. Kept until the next change."""
+        db = self._db()
+        mark = db.execute("SELECT MAX(id) FROM photo_dates").fetchone()[0]
+        cached = getattr(self, "_photo_dates", None)
+        if cached is not None and cached[0] == mark:
+            return cached[1]
+        out = {r["photo_id"]: (r["date"], bool(r["approximate"])) for r in db.execute(
+            "SELECT photo_id, date, approximate FROM photo_dates WHERE id IN"
+            " (SELECT MAX(id) FROM photo_dates GROUP BY photo_id) AND date <> ''")}
+        self._photo_dates = (mark, out)
+        return out
+
+    def set_photo_date(self, photo_id: int, date, approximate: bool, username: str) -> None:
+        """Say when a photo is from (nothing: what the photo itself says counts again)."""
+        date = check_item_date(date) or ""
+        approximate = bool(date and approximate)
+        if (date, approximate) != self.photo_dates().get(photo_id, ("", False)):
+            with self._db() as db:
+                db.execute("INSERT INTO photo_dates (photo_id, date, approximate, username, created_at)"
+                           " VALUES (?, ?, ?, ?, ?)", (photo_id, date, int(approximate), username, time.time()))
 
     def extra_names(self) -> dict[str, dict]:
         """extra id -> {title, row} as given on the site ("" for what wasn't)."""
