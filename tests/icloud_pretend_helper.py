@@ -54,7 +54,7 @@ else:
             continue
         parts = {"photo": (root / photo["file"]).read_bytes(),
                  "motion": photo.get("half") and (root / photo["half"]).read_bytes()}
-        say(photo={"id": photo["id"], "name": photo["name"], "taken": 1546300800, "size": len(parts["photo"]),
+        say(photo={"id": photo["id"], "name": photo["name"], "taken": 1560513600, "size": len(parts["photo"]),
                    "motion": parts["motion"] and len(parts["motion"])})
         while "get" in (answer := hear()):
             if photo.get("slow"):
