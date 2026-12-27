@@ -42,10 +42,12 @@ function ask() {
   syncAddress();  // (a place like any other: Back leaves it)
 }
 
-/** The question, from its address or the account sheet. */
-export async function askWho() {
+/** The question, from its address or the account sheet. (Anything tapped, or gone somewhere
+ * else (``still``), before the family tree came: it does not come up over that.) */
+export async function askWho(still = () => true) {
+  const taps = inputs;
   if (!tr.data) await treeForPeople();
-  if (living().length) ask();
+  if (taps === inputs && still() && living().length) ask();
 }
 
 /** Home begins with the family of whoever is signed in; ``first``: they have just come in

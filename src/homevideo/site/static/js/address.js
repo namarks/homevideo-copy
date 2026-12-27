@@ -245,7 +245,11 @@ async function applyView(p, under = null) {
     setSheet(filters, load.under);
     if (view !== "changes" && !$("#changes").hidden) closeChanges();
     if (view !== "who-am-i") $("#whoami").hidden = true;
-    else if ($("#whoami").hidden) askWho();  // (drawn once the family tree is here)
+    else if ($("#whoami").hidden) {  // (drawn once the family tree is here)
+      const since = inputs;
+      load.left = () => since !== inputs;
+      await askWho(() => addr.load === load);
+    }
     if (view !== "extras" && !$("#extras").hidden) closeExtras();
     const manage = state.user.is_admin && MANAGE_TABS.includes(view);
     if (!manage && !$("#admin").hidden) closeManage();
