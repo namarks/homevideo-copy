@@ -901,6 +901,16 @@ async function desktop(browser) {
   await page.waitForFunction(() => !document.querySelector(".fly"));
   await kind(page, "Videos");
   check(await page.inputValue("#sort") === "old", "videos should open from the beginning");
+  // (From Next up too, though its row is drawn afresh as the next video opens.)
+  await page.click("main.results .card[data-open]");
+  await shown(page, "#nu-list [data-next]");
+  await page.waitForFunction(() => { const i = document.querySelector("#nu-list [data-next] img"); return i && i.naturalWidth && !document.querySelector(".fly"); });
+  flew = flies();
+  await page.click("#nu-list [data-next]");
+  check(await flew, "a video does not grow from Next up");
+  await page.click("#scene-close");
+  await gone(page, "#scene");
+  await kind(page, "Videos");
   await shown(page, "#rail [data-jump]");
   const last = page.locator("#rail [data-jump]").last();
   const to = await last.getAttribute("data-jump");
@@ -2095,9 +2105,9 @@ async function phone(browser) {
   check(fits2, "the map does not fit above the tab bar");
   await page.click('.viewsw [data-libview="grid"]');
   step = "on a phone: one Filters button, and a sheet with everything to choose from";
-  // Nothing but the search and one line of buttons over the pictures.
+  // Nothing but the search, the kinds and one line of buttons over the pictures.
   const above = await page.evaluate(() => document.querySelector("#grid").getBoundingClientRect().top - document.querySelector("#top").getBoundingClientRect().bottom);
-  check(above < 80, `${above} px of controls between the search and the pictures`);
+  check(above < 130, `${above} px of controls between the search and the pictures`);
   await page.click("#filters-toggle");
   await at(page, /filters=1/, "the open filters are not in the address");
   await page.click('#kinds [data-kind-tab="Videos"]');

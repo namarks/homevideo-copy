@@ -42,7 +42,9 @@ setup.push(() => {
 // ---- a picture that is opened, and closed again ----------------------------------------
 
 const OPENS = "[data-open],[data-open-item],[data-home-scene],[data-home-item],[data-around],[data-next]";
-let tapped = null;  // {img, at}: the picture of the last thing tapped that opens
+// The picture of the last thing tapped that opens, as it stood then: what opens may draw
+// the row it was in afresh (Next up) before it is asked where to grow from.
+let tapped = null;  // {src, shape, from, round, at}
 
 const pictureIn = el => (el.closest(".hero") || el).querySelector(".hero-pic, img");
 const inView = r => r.width > 8 && r.height > 8 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
@@ -68,15 +70,15 @@ function fly(el, from, to, rounds, time, done) {
 export function growInto(box, shown) {
   const was = tapped;
   tapped = null;
-  if (!was || less.matches || performance.now() - was.at > 700 || !was.img.isConnected || !was.img.naturalWidth) return;
-  const from = was.img.getBoundingClientRect(), room = box.getBoundingClientRect();
-  if (!inView(from) || !room.width || !room.height) return;
+  if (!was || less.matches || performance.now() - was.at > 700) return;
+  const room = box.getBoundingClientRect();
+  if (!room.width || !room.height) return;
   const copy = new Image();
-  copy.src = was.img.currentSrc || was.img.src;
+  copy.src = was.src;
   copy.alt = "";
   // (Not there twice: the large one shows when this has arrived.)
   shown.style.opacity = "0";
-  fly(copy, from, fitIn(room, was.img.naturalWidth / was.img.naturalHeight), [getComputedStyle(was.img.parentElement).borderRadius, "0px"], GROW, () => { shown.style.opacity = ""; });
+  fly(copy, was.from, fitIn(room, was.shape), [was.round, "0px"], GROW, () => { shown.style.opacity = ""; });
 }
 
 /** The large picture (an <img> or a <video>) goes back to its place on the page under it,
@@ -99,6 +101,8 @@ export function shrinkTo(shown, selector) {
 setup.push(() => {
   document.addEventListener("click", ev => {
     const el = ev.target.closest && ev.target.closest(OPENS), img = el && pictureIn(el);
-    tapped = img ? { img, at: performance.now() } : null;
+    const from = img && img.naturalWidth ? img.getBoundingClientRect() : null;
+    tapped = from && inView(from) ? { src: img.currentSrc || img.src, shape: img.naturalWidth / img.naturalHeight, from,
+      round: getComputedStyle(img.parentElement).borderRadius, at: performance.now() } : null;
   }, true);
 });
