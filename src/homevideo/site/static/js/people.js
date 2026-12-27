@@ -203,7 +203,9 @@ export function renderPeople() {
   }
   if (pp.tab === "named" && !pp.grouped) {  // (who is whose is still to come, or has changed)
     const session = pp.session;
-    (pp.grouping || loadGroups()).then(() => { if (session === pp.session && !pp.who && pp.list) renderPeople(); });
+    // (Not under someone who is typing: the form they fill in would be drawn afresh, empty.)
+    const typing = () => tr.data && document.querySelector("#people-body .padd[open], #people-q:focus");
+    (pp.grouping || loadGroups()).then(() => { if (session === pp.session && !pp.who && pp.list && !typing()) renderPeople(); });
     if (!tr.data) { $("#people-body").innerHTML = `<p class="muted ploading">Loading people…</p>`; return; }
   }
   const q = pp.q.trim().toLowerCase();
