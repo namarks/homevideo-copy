@@ -65,6 +65,15 @@ class Stop(Exception):
         self.choices = choices
 
 
+class BadVideo(Stop):
+    """A file is no video that can be added, and sending it again as it is won't help. ``why``
+    goes after its name."""
+
+    def __init__(self, name: str, why: str, more: str = ""):
+        super().__init__(f"{name} {why}{more}.")
+        self.why = why
+
+
 class Cancelled(Exception):
     pass
 
@@ -179,20 +188,20 @@ def reaches_its_end(path: Path, seconds: float, sound_will_do: bool = False) -> 
 def check_file(f: dict, path: Path) -> None:
     ext = path.suffix.lower()
     if path.is_symlink() or ext not in VIDEO_EXT or mime(path) not in MIME_OK[ext]:
-        raise Stop(f"{f['name']} isn't the kind of video its name says.")
+        raise BadVideo(f["name"], "isn't the kind of video its name says")
     try:
         info = appletv.probe(path)
         seconds = float(info["format"]["duration"])
     except (ValueError, KeyError):
-        raise Stop(f"{f['name']} can't be read as a video.") from None
+        raise BadVideo(f["name"], "can't be read as a video") from None
     if not any(s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")
                for s in info["streams"]):
-        raise Stop(f"{f['name']} has no picture in it.")
+        raise BadVideo(f["name"], "has no picture in it")
     if f["part"] != "extra" and seconds < 60:
         raise Stop(f"{f['name']} is only {seconds:.0f} seconds long.")
     if seconds > 60 and not reaches_its_end(path, seconds, sound_will_do=f["part"] == "extra"):
-        raise Stop(f"{f['name']} stops partway, so it wasn't added. Remove this one and send it again "
-                   "from the original.")
+        raise BadVideo(f["name"], "stops partway", ", so it wasn't added. Remove this one and send it again "
+                                                   "from the original")
     found = VIRUSES.scan(path) if VIRUSES else None
     if found:
         raise Stop(f"{f['name']} didn't pass the virus check ({found}).")
@@ -202,6 +211,7 @@ def check(u: Upload) -> None:
     done = u.state.setdefault("done", {})
     left = [n for n, f in enumerate(u.files) if f["file"] not in done]
     total, so_far, seen = sum(u.files[n]["size"] for n in left) or 1, 0, {}
+    bad: dict[str, BadVideo] = {}
     for n in left:
         f, path = u.files[n], u.path(u.files[n])
         if f["file"] not in u.state.get("checked", []):
@@ -210,7 +220,16 @@ def check(u: Upload) -> None:
             if not path.exists():
                 raise Stop(f"{f['name']} isn't on the server any more. Remove this one and send it again.")
             read_back(u, n, so_far, total)
-            check_file(f, path)
+            try:
+                check_file(f, path)
+            except BadVideo as e:
+                # One bad extra doesn't hold up the rest. (Its sums say that the sender has it still;
+                # what came from the drop folder is only here.)
+                if f["part"] != "extra" or not path.with_suffix(".sums").exists():
+                    raise
+                bad[f["file"]] = e
+                so_far += f["size"]
+                continue
             u.keep(checked=[*u.state.get("checked", []), f["file"]])
         so_far += f["size"]
         sums = path.with_suffix(".sums")
@@ -222,6 +241,12 @@ def check(u: Upload) -> None:
             log(f"{f['name']}: the same as {seen[same]}")
         elif same:
             seen[same] = f["name"]
+    if bad and len(bad) == len(u.files):
+        raise next(iter(bad.values()))
+    if bad:
+        log("left out: " + " ".join(str(e) for e in bad.values()))
+        u.keep(done=u.state["done"] | dict.fromkeys(bad),
+               left_out=[f"{f['name']} ({bad[f['file']].why})" for f in u.files if f["file"] in bad])
 
 
 # ----------------------------------------------------------- which title it is ---
@@ -536,6 +561,11 @@ def process(folder: Path) -> None:
     sent = all(u.path(f).with_suffix(".sums").exists() for f in u.files)
     words = ["Keep the copy it was sent from, because its subtitles couldn't be saved here."] if u.state.get("lost") else \
         [LOCAL_COPY if sent else "It's in the library."]
+    if out := u.state.get("left_out"):
+        if not u.state.get("lost"):
+            words = [f"Keep the copy of {'that' if len(out) == 1 else 'those'}. The rest arrived whole, so you can "
+                     "delete the copy it was sent from."]
+        words.insert(0, f"Not added: {', '.join(out)}.")
     if u.state.get("pictures"):
         words.append("Subtitles that are pictures on the disc aren't on it yet.")
     shutil.rmtree(folder / "files", ignore_errors=True)
