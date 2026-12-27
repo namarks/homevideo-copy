@@ -256,8 +256,8 @@ def alike(a: list[Caption], b: list[Caption]) -> float:
 
 def together(a: list[Caption], b: list[Caption]) -> float:
     """How many captions of one start when one of the other does, 0 to 1, for the one that does it more often.
-    Two tracks of the same film's words do, however different the words (0.96 and more on the discs so
-    far), a commentary's now and then (0.60 at most)."""
+    Two tracks of the same film's words do, however different the words (0.96 and more on most discs, 0.79
+    for a translation made on its own), a commentary's now and then (0.60 at most)."""
     def share(a: list[Caption], b: list[Caption]) -> float:
         starts = sorted(c[0] for c in b)
         near = [starts[max(0, (n := bisect.bisect(starts, c[0])) - 1):n + 1] for c in a]
@@ -287,7 +287,7 @@ def tracks(files: list[Path]) -> tuple[list[Track], list[str]]:
         others = full.setdefault(t.lang, [])
         if t.forced:
             t.name = f"{spoken} (forced)"
-        elif others and together(captions, others[0][1]) < 0.8 and alike(captions, others[0][1]) < 0.8:
+        elif others and together(captions, others[0][1]) < 0.7 and alike(captions, others[0][1]) < 0.8:
             t.name = f"{spoken} commentary"
         else:
             t.name = f"{spoken} SDH" if t.sdh else spoken
