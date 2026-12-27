@@ -111,6 +111,8 @@ Routes (all but the login page and static files need a signed-in session):
                                     kind, since, until}; change: ``other`` is the ``to`` (parent,
                                     child...) of ``name`` instead; detach: out of the tree, and
                                     (``gone``) off the site when only the tree had them
+                                    (a new link: ``about`` {sex, born, born_approx, kind}: what is
+                                    said of ``other`` with it, kept where nothing is known yet)
     GET  /api/questions             family questions (serve --questions) and their answers
     POST /api/questions/<id>        {answer, note, dont_know}
     GET  /api/progress              where this login stopped in everything ({item: ...})

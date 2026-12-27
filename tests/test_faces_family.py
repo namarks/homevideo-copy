@@ -61,6 +61,25 @@ def test_family_tree_derives_relatives(store):
         s.link("partner", p["Mum"], p["Dad"], "ben")  # already a couple
 
 
+def test_what_is_said_with_a_new_link_is_kept_where_nothing_is_known(store):
+    store, p = store
+    ann, bob, kim = p["Mum"], p["Dad"], p["Kid"]
+    store.set_person_info(kim, {"born": "1981"}, "ben")
+    batch = store.link("partner", ann, bob, "ben",
+                       about={"sex": "M", "born": "1950", "born_approx": True, "kind": "married"})
+    info = store.person_info(bob)
+    assert (info["sex"], info["born"], info["born_approx"]) == ("M", "1950", 1)
+    assert store.family_of(ann)["partners"][0]["kind"] == "married"
+    # What is known already stays; the rest is added.
+    store.link("child", ann, kim, "ben", about={"sex": "F", "born": "1999"})
+    assert (store.person_info(kim)["born"], store.person_info(kim)["sex"]) == ("1981", "F")
+    with pytest.raises(ValueError):
+        store.link("sibling", ann, bob, "ben", about={"sex": "X"})
+    # One Undo takes back all of it.
+    store.undo(batch, "ben")
+    assert store.family_of(ann)["partners"] == [] and store.person_info(bob)["born"] == ""
+
+
 def test_unlink_and_undo(store):
     s, p = store
     s.link("child", p["Mum"], p["Kid"], "ben", with_id=p["Dad"])

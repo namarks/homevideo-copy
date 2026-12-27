@@ -362,7 +362,7 @@ class FamilyMixin:
                                   if m["role"] == role))
 
     def link(self, action: str, person_id: int, other_id: int, user: str, *,
-             child_kind: str = "", with_id: int | None = None) -> str:
+             child_kind: str = "", with_id: int | None = None, about: dict | None = None) -> str:
         """Add one family link, as genealogy software would:
 
         - ``parent``: ``other`` is a parent of ``person`` (joins the person's
@@ -372,13 +372,44 @@ class FamilyMixin:
         - ``sibling``: ``other`` is a brother or sister (joins the person's
           family as a child; a family with no known parents if there is none);
         - ``partner``: the two are a couple (a family with both as parents).
+
+        ``about``: what was said of ``other`` in the same breath ("their wife, born
+        1950"): ``sex``, ``born`` and ``born_approx`` go on their details where
+        nothing is known yet, ``kind`` (married...) on the new couple. One batch.
         Returns the batch, for undo.
         """
         if child_kind not in CHILD_KINDS:
             raise ValueError("child kind is birth, adopted, step, foster or blank")
+        about = about or {}
+        sex, union = str(about.get("sex") or ""), str(about.get("kind") or "")
+        born = clean_date(about.get("born"))
+        if sex not in SEXES:
+            raise ValueError("sex is F, M or blank")
+        if union not in UNION_KINDS:
+            raise ValueError("a couple is married, partners, divorced, separated or blank")
         batch = uuid.uuid4().hex
         with self.connect(write=True) as db:
             self._link(db, batch, action, person_id, other_id, user, child_kind, with_id)
+            a, b = self._survivor(db, person_id), self._survivor(db, other_id)
+            known = self._info(db, b)
+            new = {"sex": sex} if sex and not known["sex"] else {}
+            if born and not known["born"]:
+                new |= {"born": born, "born_approx": int(bool(about.get("born_approx")))}
+            if new:
+                before = _row(db, "person_info", b)
+                if before is None:
+                    db.execute("INSERT INTO person_info (person_id) VALUES (?)", (b,))
+                db.execute(f"UPDATE person_info SET {', '.join(f'{k} = ?' for k in new)}, "
+                           "updated_by = ?, updated_at = ? WHERE person_id = ?",
+                           (*new.values(), user, time.time(), b))
+                self._log(db, batch, "person_info", b, before, user)
+                if "born" in new:
+                    self._relabel(db)
+            if union and action == "partner":
+                for fid in set(self._families(db, a, "parent")) & set(self._families(db, b, "parent")):
+                    before = _row(db, "family", fid)
+                    db.execute("UPDATE family SET kind = ? WHERE id = ?", (union, fid))
+                    self._log(db, batch, "family", fid, before, user)
         return batch
 
     def _link(self, db, batch: str, action: str, person_id: int, other_id: int, user: str,

@@ -123,7 +123,7 @@ function viewParams(p) {
       if (pp.data && pp.data.id != null && pp.data.name === who.name) p.set("pid", pp.data.id);
     }
     else if (who && who.group != null) p.set("group", who.group);
-    else p.set("view", who && who.loose ? "loose" : "people");
+    else p.set("view", who && who.loose ? "loose" : pp.tab === "named" ? "people" : "faces");
   } else if (!$("#movies").hidden) {
     if (mv.id) p.set(mv.tv ? "show" : "movie", mv.id); else p.set("view", mv.tv ? "tv" : "movies");
     if (mv.id && mv.season != null) p.set("season", mv.season);
@@ -264,18 +264,20 @@ async function applyView(p, under = null) {
       const name = p.get("tree");
       const f = tr.data && tr.focus != null && tr.data.people.find(q => q.id === tr.focus);
       if ($("#tree").hidden || (name && (!f || f.name !== name))) await wait(place, openTree(name || undefined));
-    } else if (who || view === "people") {
+    } else if (who || view === "people" || view === "faces") {
       place = "#people";
       closeSections("#people");
       // The same page as the one open or on its way: the same name and, where
       // the address says who by id, the same person (two addresses can be written
       // with one name and mean two people: one from before a rename, one since).
       const same = JSON.stringify(pp.want || pp.who || null) === JSON.stringify(who)
+        && (who || (pp.tab === "named") === (view === "people"))
         && (pp.want ? (pp.wantPid == null ? null : pp.wantPid) === pid
           : pid == null || !pp.data || pp.data.id === pid || pp.byId === pid);
       if ($("#people").hidden || !same) {
-        if (who || $("#people").hidden) await wait(place, openPeople(who || undefined, pid));
-        else { pp.session++; pp.who = pp.want = null; closeLook(); renderPeople(); }
+        const tab = view === "faces" ? "unknown" : "named";
+        if (who || $("#people").hidden) await wait(place, openPeople(who || undefined, pid, tab));
+        else { if (view !== "faces" || pp.tab === "named") pp.tab = tab; pp.session++; pp.who = pp.want = null; closeLook(); renderPeople(); }
       }
     } else if ((view === "movies" || view === "tv" || p.has("movie") || p.has("show")) && state.moviesPage) {
       place = "#movies";

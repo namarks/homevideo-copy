@@ -483,6 +483,15 @@ async function desktop(browser) {
   await page.click("#people-open");
   await shown(page, "#people-body .pcard");
   await at(page, /(^#|&)view=people$/, "People should be view=people");
+  // As an album: the closest first, large, in words; then each side of the family; nobody counted.
+  const album = await page.evaluate(() => [...document.querySelectorAll("#people-body .pgroup")].map(g =>
+    ({ title: g.querySelector("h2").textContent, large: !!g.querySelector(".large"), who: [...g.querySelectorAll(".pcard")].map(c => [c.dataset.pName, c.querySelector(".pmeta").textContent]) })));
+  check(album[0].title === "Closest to you" && album[0].large, `People begins with "${album[0].title}"`);
+  const closest = new Map(album[0].who);
+  check(closest.get("Greta Example").startsWith("Your ") && closest.get("Gilbert Elder").startsWith("Your grand"), `what someone is to you: ${JSON.stringify(album[0].who)}`);
+  check(album.slice(1).some(g => g.who.some(([n]) => n === "Meg Stone")), "a cousin is not on their side of the family");
+  check(album[album.length - 1].title === "Friends and others" && album[album.length - 1].who.some(([n]) => n === "Clara Baker"), "who is no relative should come last");
+  check(!album.some(g => g.who.some(([, says]) => /video|photo|face/.test(says))), "someone's pictures are counted");
   await page.click('#people-body .pcard:has-text("Gilbert Elder")');
   await shown(page, "#people-body .phead h2");
   await at(page, /(^#|&)person=Gilbert\+Elder&pid=\d+$/, "a person's page should be person=<name>&pid=<their id>");
@@ -667,7 +676,16 @@ async function desktop(browser) {
     "looking closer at a face on a photo should show the photo");
   await page.click("#people .plook [data-p-look-close]");
   await page.goBack();
-  await shown(page, "#people-body .pcard");
+  await shown(page, "#people-body .pcard.who");
+  await at(page, /(^#|&)view=faces$/, "the faces with no name have no address of their own");
+  await page.reload();
+  await shown(page, "#people-body .pcard.who");
+  await page.click("#people-back");
+  await shown(page, "#people-body .pgroup");
+  await page.click("#help-open");
+  await page.selectOption("#label-focus", "faces");
+  await shown(page, "#people-body .pcard.who");
+  await gone(page, "#labeler");
 
   step = "the family tree draws";
   await page.click("#tree-open");
@@ -765,6 +783,21 @@ async function desktop(browser) {
   await page.waitForFunction(n => document.querySelectorAll("#tree-side [data-t-gap]").length === n, undated);
   await page.click("#tree-side-btn");
   await gone(page, "#tree-side");
+
+  step = "the tree: a relative added with one small form, and one Undo";
+  await page.click("#tree-me");
+  await page.locator("#tree-canvas .tcard.focus").click();
+  await page.click('#tree-canvas [data-t-slot="child"]');
+  await shown(page, "#tree-pop #t-word");
+  await page.fill("#t-name", "Una Small");
+  await page.selectOption("#t-word", "F");
+  await page.fill("#t-new-born", "about 2019");
+  await page.click("#tree-pop [data-t-add]");
+  await shown(page, '#tree-canvas .tcard:has(.tname:text-is("Una Small")):has-text("c. 2019")');
+  check(/Una Small as Ben Example's daughter/.test(await page.textContent("#tree-msg")), `after adding her the tree says "${await page.textContent("#tree-msg")}"`);
+  check(await page.evaluate(async () => (await (await fetch("/api/family")).json()).people.find(p => p.name === "Una Small").sex) === "F", "a daughter is not kept as one");
+  await page.click("#tree-msg [data-t-undo]");
+  await gone(page, '#tree-canvas .tcard:has(.tname:text-is("Una Small"))');
 
   step = "the tree: someone added wrongly, their link said again, a wrong parent taken off";
   const cardOf = name => page.locator(`#tree-canvas .tcard:has(.tname:text-is("${name}"))`);
@@ -2163,8 +2196,20 @@ async function phone(browser) {
   await gone(page, "#photo-view");
   step = "on a phone: a person's card on the tree fits, with Remove in reach";
   await page.evaluate(() => { location.hash = "tree=Ben+Example"; });
-  await shown(page, "#tree-canvas .tcard.focus");
-  await page.locator("#tree-canvas .tcard.focus").click();
+  // One person at a time: their parents over them, a tap goes to one of these.
+  await shown(page, '#tree-canvas .one-who h2:text-is("Ben Example")');
+  check(await page.locator("#tree-canvas .tcard").count() === 0, "the wide tree is drawn on a phone");
+  await page.click('.one-row[data-one=parent] .one-card:has-text("Greta Example")');
+  await shown(page, '#tree-canvas .one-who h2:text-is("Greta Example")');
+  await shown(page, '.one-row[data-one=child] .one-card:has-text("Ben Example")');
+  await page.click('.one-row[data-one=child] .one-card:has-text("Ben Example")');
+  await shown(page, '#tree-canvas .one-who h2:text-is("Ben Example")');
+  await page.click('.one-row[data-one=child] [data-t-slot="child"]');
+  await shown(page, "#tree-pop #t-word");
+  const form = await page.evaluate(() => [document.querySelector("#tree-pop").getBoundingClientRect(), document.querySelector("#tabbar").getBoundingClientRect().top].map((r, i) => i ? r : [r.top, r.bottom]));
+  check(form[0][0] >= 0 && form[0][1] <= form[1], `the form does not fit the phone: ${JSON.stringify(form)}`);
+  await page.click("#tree-pop [data-t-close]");
+  await page.click(".one-who [data-t-id]");
   await shown(page, "#tree-pop [data-t-out]");
   await page.click("#tree-pop .tpop-fix summary");
   const card = await page.evaluate(() => {
@@ -2188,6 +2233,8 @@ async function phone(browser) {
   const own = await open(browser, "ben", devices["iPhone 14"]);
   await own.click("#tabbar [data-go=me-btn]");
   await own.click("#tree-more");
+  await shown(own, "#tree-canvas .one-who");
+  await own.click("#tree-whole");
   await shown(own, "#tree-canvas .tcard");
   await own.waitForFunction(() => /pinch to zoom/.test(document.querySelector("#tree-msg").textContent));
   check((await own.textContent("#tree-msg")).length < 80, "the tree's hint covers the tree");

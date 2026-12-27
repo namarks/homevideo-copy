@@ -4,6 +4,7 @@
 import { $, enc, esc, state } from "./core.js";
 import { placeInput } from "./places.js";
 import { api } from "./session.js";
+import { openPeople } from "./people.js";
 import { faceRowHtml, fillFaceRows } from "./cast.js";
 import { fmtDur, refresh, replaceScene, thumbUrl, uniqueNames } from "./library.js";
 import { closeScene } from "./video.js";
@@ -206,6 +207,12 @@ export async function openLabeler(ev) {
     if (session !== lab.session) return;
     if (qs.list.some(q => !qs.answers[q.id])) $("#label-focus").value = "questions";
     else if ($("#label-focus").value === "questions") $("#label-focus").value = "all";
+  }
+  if ($("#label-focus").value === "faces") {  // (they are looked through where people are)
+    $("#label-focus").value = "all";
+    closeLabeler();
+    openPeople(undefined, null, "unknown");
+    return;
   }
   if ($("#label-focus").value === "questions") {
     if (!qs.list.length) await loadQuestions();
