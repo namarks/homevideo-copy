@@ -20,7 +20,9 @@ import { startPicking } from "./share.js";
 const setup = [];
 export default function init() { for (const run of setup) run(); }
 
-export const mg = { tab: "sharing", session: 0 };
+// follow: whose photos are about to be shared with a login by themselves: {login, name (as
+// typed), photos (how many that is today; null: not asked yet), busy, error}.
+export const mg = { tab: "sharing", session: 0, follow: null };
 
 /** Open the page on one of its tabs (or go to another tab of it). */
 export function openManage(tab) {
@@ -51,6 +53,7 @@ function openSharing() {
   $("#movies-for").hidden = !state.moviesOn || state.moviesForAll;  // (once shown, the ticks under Logins say it all)
   $("#movies-for-all").checked = state.moviesForAll;
   $("#movies-for-msg").textContent = "";
+  mg.follow = null;
   renderSharing();
   const session = mg.session;
   // (Someone may have been added, or photos turned on, since the library was loaded.)
@@ -81,6 +84,7 @@ function renderSharing() {
         ${u.is_admin ? `<small class="muted">Manages the site too</small>` : ""}
         ${sees.length ? `<button type="button" class="link" data-mg-shared="${esc(seenBy(u))}">Show</button>` : ""}</li>`;
   }).join("");
+  const typing = document.activeElement && document.activeElement.id === "mg-follow-name";
   const waiting = all.filter(s => itemKind(s) === "photo" && !s.owner && sharedWith(s) !== SHARED[2]).length;
   $("#mg-sharing").innerHTML = `
     <section class="mg-box"><h2>What is shared</h2>
@@ -99,7 +103,46 @@ function renderSharing() {
       <p class="muted small">${SHARING.photos ? "On: the others see what was shared with them, and nothing else."
         : `Off: nobody else sees any, even shared ones, except what someone added themselves and shared. ${waiting ? `${many(waiting, "photo or phone video", "photos and phone videos")} would show once you turn this on.` : "None are shared yet, so turning this on shows nobody anything new."}`}</p>
     </section>` : ""}
+    ${state.photosOn && SHARING.logins.some(u => !u.is_admin) ? `<section class="mg-box"><h2>Photos they are in</h2>
+      <p class="muted small">Let someone see the photos they are in, new ones too, without picking each one. A photo counts once somebody has confirmed their face in it, not when the site only guesses. Screenshots, documents and repeats are left out, and where you chose who can see a photo, that stays.${SHARING.photos ? "" : " They stay hidden until you turn on the switch above."}</p>
+      <ul class="mg-follows">${SHARING.logins.filter(u => !u.is_admin).map(followRow).join("")}</ul>
+      <datalist id="mg-follow-names">${state.vocab.names.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+    </section>` : ""}
     <p id="mg-msg" class="login-error" role="status"></p>`;
+  if (typing && $("#mg-follow-name")) $("#mg-follow-name").focus();
+}
+
+/** A login's row under "Photos they are in". */
+function followRow(u) {
+  const f = mg.follow && mg.follow.login === u.username ? mg.follow : null, who = esc(u.display_name), login = esc(u.username);
+  const off = f && f.busy ? " disabled" : "";
+  const error = f && f.error ? `<small class="login-error" role="alert">${esc(f.error)}</small>` : "";
+  if (u.follows !== undefined)
+    return `<li><b>${who}</b><span>Sees photos of ${u.follows ? esc(u.follows) : "someone you can't see here"}</span>${error}
+        <button type="button" class="link" data-mg-unfollow="${login}"${off}>Stop</button></li>`;
+  if (!f) return `<li><b>${who}</b><span class="muted">Only what you pick for them</span>
+        <button type="button" class="link" data-mg-follow="${login}">Share photos of ${who}…</button></li>`;
+  if (f.photos === null) return `<li><b>${who}</b><form id="mg-follow-form" class="mg-follow">
+        <label for="mg-follow-name">Who is ${who} in the photos?</label>
+        <input id="mg-follow-name" list="mg-follow-names" autocomplete="off" value="${esc(f.name)}" required>
+        <button type="submit" class="primary"${off}>Next</button><button type="button" class="pillbtn" data-mg-follow-no>Cancel</button></form>${error}</li>`;
+  return `<li><b>${who}</b><div class="mg-follow"><span>${f.photos ? `${who} will see ${many(f.photos, "more photo or video", "more photos and videos")} of ${esc(f.name)} right away` : `No more photos of ${esc(f.name)} to share today`}, and new ones once their face is confirmed.</span>
+        <button type="button" class="primary" data-mg-follow-yes${off}>Yes, share</button><button type="button" class="pillbtn" data-mg-follow-no>Cancel</button></div>${error}</li>`;
+}
+
+/** Ask the server about the row being filled in (or stop sharing with a login), and draw what it says. */
+async function follow(f, body, then) {
+  mg.follow = Object.assign(f, { busy: true, error: "" });
+  renderSharing();
+  try { then(await api("/api/photo-follow", { method: "POST", body: { login: f.login, ...body } })); }
+  catch (e) { f.error = e.message; }
+  f.busy = false;
+  if (!$("#admin").hidden && mg.tab === "sharing") renderSharing();
+}
+function followed(d) {
+  setSharing(d.sharing, state.user.username);
+  mg.follow = null;
+  refresh(false);
 }
 
 /** The library with these filters, and nothing in front of it. */
@@ -206,14 +249,31 @@ setup.push(() => {
   $("#admin-open").addEventListener("click", () => { closeSections(); openManage("sharing"); });
   $("#admin-close").addEventListener("click", closeManage);
   $("#admin").addEventListener("click", ev => {
-    const t = ev.target.closest("[data-mg-tab], [data-mg-shared], [data-mg-pick], [data-mg-again], [data-mg-uploads]");
+    const t = ev.target.closest("[data-mg-tab], [data-mg-shared], [data-mg-pick], [data-mg-again], [data-mg-uploads],"
+      + " [data-mg-follow], [data-mg-unfollow], [data-mg-follow-yes], [data-mg-follow-no]");
     if (!t) return;
     const ds = t.dataset;
+    if (ds.mgFollow) {
+      mg.follow = { login: ds.mgFollow, name: "", photos: null, busy: false, error: "" };
+      renderSharing();
+      $("#mg-follow-name").focus();
+      return;
+    }
+    if (ds.mgUnfollow) { follow({ login: ds.mgUnfollow }, { name: null }, followed); return; }
+    if (ds.mgFollowYes !== undefined) { follow(mg.follow, { name: mg.follow.name }, followed); return; }
+    if (ds.mgFollowNo !== undefined) { mg.follow = null; renderSharing(); return; }
     if (ds.mgTab) openManage(ds.mgTab);
     else if (ds.mgShared) showLibrary({ shared: [ds.mgShared], ...(ds.mgKind && { kinds: [ds.mgKind] }) });
     else if (ds.mgPick !== undefined) { closeManage(); closeSections(); showOnly({}); startPicking(); }
     else if (ds.mgUploads !== undefined) { closeManage(); $("#uploads-open").click(); }
     else { t.disabled = true; loadServer(); }
+  });
+  $("#admin").addEventListener("input", ev => { if (ev.target.id === "mg-follow-name") mg.follow.name = ev.target.value; });
+  $("#admin").addEventListener("submit", ev => {
+    if (ev.target.id !== "mg-follow-form") return;
+    ev.preventDefault();
+    const f = mg.follow;
+    follow(f, { name: f.name, dry: true }, d => { f.photos = d.photos; });
   });
   $("#admin").addEventListener("change", async ev => {
     if (ev.target.id !== "mg-photos") return;

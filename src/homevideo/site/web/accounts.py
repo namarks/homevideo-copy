@@ -93,6 +93,7 @@ class Accounts:
                                                bool(data.get("is_admin", False)))
             except ValueError as exc:
                 return self.error(400, str(exc))
+            self.admins_changed(data)
             return self.send_json({"user": self.login_out(name)})
         if len(rest) == 0 or self.app.store.get_user(rest[0]) is None:
             return self.error(404, "no such login")
@@ -110,6 +111,7 @@ class Accounts:
                 self.app.store.update_user(name, **fields)
             except ValueError as exc:
                 return self.error(400, str(exc))
+            self.admins_changed(data)
             return self.send_json({"user": self.login_out(name)})
         if method == "POST" and rest[1:] == ["invite"]:
             try:
@@ -119,6 +121,11 @@ class Accounts:
             return self.send_json({"link": f"{self.base_url()}/#welcome={token}",
                                    "user": self.login_out(name)})
         return self.error(404, "not found")
+
+    def admins_changed(self, data: dict) -> None:
+        """The photos shared by themselves name the admins of now (`Store.share_followed`)."""
+        if self.app.photos is not None and {"is_admin", "disabled"} & data.keys():
+            self.app.photos.tell()
 
     def login_out(self, name: str) -> dict:
         return next(u for u in self.app.logins() if u["username"] == name)

@@ -472,8 +472,8 @@ class People:
             elif not person["hidden"] or pid in set_aside:
                 # (Hidden any other way, i.e. in Immich: usually not a face at all.)
                 row = {"group": pid, "faces": len(fs), "videos": len(videos),
-                       # Someone seen on several tapes is likely family; a crowd at
-                       # one concert is on one.
+                       # Someone seen on several tapes is likely family; a stranger
+                       # in a crowd is on one.
                        "tapes": len({self.library.scenes[sid]["tape"] for sid in videos
                                      if sid in self.library.scenes}),
                        "cover": self._cover(fs)}
@@ -567,7 +567,7 @@ class People:
                         key=lambda e: (-e["videos"], -e.get("photos", 0), -e["faces"],
                                        e["name"].lower()))
         # Likely family first: on the most tapes, then in the most videos, then the
-        # most faces (which used to lead, and put one concert's audience on top).
+        # most faces (which used to lead, and put a crowd of strangers on top).
         # (A group seen on many photos counts like one in many videos.)
         unknown.sort(key=lambda e: (-e["tapes"], -(e["videos"] + e.get("photos", 0)),
                                     -e["faces"], e["group"]))

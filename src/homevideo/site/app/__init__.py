@@ -36,6 +36,7 @@ from ..library import Library, apply_edits
 from ..places import Places
 from ..status import Asking
 from ..store import Store
+from ..written import Texts
 from .base import LoginThrottle
 from .changes import Changes
 from .discs import Discs
@@ -63,13 +64,16 @@ class App(Viewer, Videos, Recuts, Changes, Photos, Items, Uploading, Discs, Serv
                  questions: Path | None = None, media=None,
                  media_logins: set[str] | None = None, photos=None, items=None,
                  recipes=None, titles=None, tiles=None, uploads=None, added=None,
-                 meaning=None):
+                 meaning=None, looks=None):
         self.library = library
         # Map pictures for the library's map (homevideo.site.maptiles), with
         # serve --map-tiles; None: no map pictures (the map still shows its points).
         self.tiles = tiles
         # Search by meaning (homevideo.site.meaning), with serve --meaning.
         self.meaning = meaning
+        self.texts = Texts(store.path)
+        # Photos by what is in them (homevideo.site.looks), with serve --looks.
+        self.looks = looks
         # Suggested titles for videos and photos (homevideo.site.titles), with
         # serve --titles.
         self.titles = titles
@@ -81,6 +85,10 @@ class App(Viewer, Videos, Recuts, Changes, Photos, Items, Uploading, Discs, Serv
         self.recipes = recipes
         if photos is not None:
             photos.version = self.faces_version  # reused for a moment, like People's
+            photos.changed = self.follow_photos
+        self._following = threading.Lock()  # one `follow_photos` at a time
+        self._followed: dict[str, int] = {}  # photo -> which of them last changed its rule
+        self._follow_no = 0
         # Who is asking, for the request this thread is handling (set by the
         # handler from the session). Everything that lists or counts items
         # filters through self.access(); None (no request: warm-up, tests,

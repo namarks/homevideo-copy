@@ -109,7 +109,7 @@ src/homevideo/
   recipes/    `python -m homevideo.recipes`: family recipes as plain schema.org files; stdlib only
   pictures.py HEIC/RAW reading for Pillow (pillow-heif, else sips on a Mac, else ffmpeg)
   faces/      `homevideo faces`: native face engine (buffalo_l via onnxruntime), faces.db,
-              read-only Immich export + import (replacing Immich, issue 32), video scan,
+              read-only Immich export + import (replacing Immich), video scan,
               tracks, people per video, clustering and naming (scan/tracks/cluster/...)
 prompts/      prompt + answer schema for describing a tape from its sheets
 scripts/      describe_tapes.py: runs Codex over indexed tapes to write events.json;
@@ -545,7 +545,7 @@ family videos: named people, from faces and from People lists typed by hand
 (`GET /api/people`), unnamed look-alike groups (not hidden), and a count of
 faces in no group. Unnamed groups come likely family first: seen on the most
 tapes (`tapes`), then in the most videos and photos, then the most faces (face count alone
-put one concert's audience on top). Admins, the only logins sent a photo's
+put a crowd of strangers on top). Admins, the only logins sent a photo's
 faces nobody confirmed, also get groups with faces on photos they may see
 (`App.photo_group_faces`; a row's `photos` counts them, and a group only on photos
 is listed too, its picture cut from a photo): the group's page lists those faces
@@ -1048,7 +1048,17 @@ family tree, so adding someone to the tree shares nothing), and photos with a
 confirmed (locked) face of someone on it are offered under "To review" (machine
 guesses never count); the admin picks photos and sets who may see them, and
 `POST /api/photo-settings {family}` turns photos on for the other logins at
-all. Other logins only see names from confirmed faces on a photo; person pages
+all. The photos somebody is in
+reach their own login by themselves once an admin says who that login is (Manage > Sharing,
+"Photos they are in"; `POST /api/photo-follow {login, name | null, dry}`, site.db `photo_follow`, by person id):
+`App.follow_photos` runs whenever the faces in the photo catalog were read again or the photos
+were sorted again (`Photos.catalog` looks at both once a minute while somebody uses the site), after a photo's
+own rule was changed or put back, and after a login became an admin or stopped being one; the answer to
+the change that led to it has the new `rules`, which `api` in session.js puts in the page. It gives each
+photo with that person's confirmed face an ordinary rule (`logins`), and takes it back when the face is
+taken off them. Machine guesses, screenshots, documents, pictures not sorted yet and repeats of a photo stay out.
+`photo_followed` says which rules the site wrote; anything a person said about a photo, "Only admins" too, stands
+(`Store.share_followed` looks again inside the transaction that writes). Other logins only see names from confirmed faces on a photo; person pages
 list the photos of that person the login may see. Speed: the site keeps its own
 pictures of every photo (`thumb` 480 px, `large` 1600 px, `PHOTO_SIZES`; a thumb is made
 from the cached large picture, so without a NAS trip), made ahead of time by `python -m
@@ -1304,7 +1314,8 @@ new start, end or split the site moves them along itself.)
 `GET /api/moments?q=WORD&...&with=NAME&...` answers, per video, the one moment that fits the whole
 search best: the most words, then what is seen before what is only said, then the most of those people in the same
 shot (their face tracks and the faces on the stills) (`words.moments`). The page puts those videos
-first (`nearly` in search.js, `momentsLookup` in deep.js) and opens them there. A `seen` text may end in
+first (`nearly` in search.js, `momentsLookup` in deep.js) and opens them there. A phone's video is
+one shot (`photo:<id>`, its rows have times), and opens there too (`playClip`). A `seen` text may end in
 other words for the same thing in brackets (homevideo.describe): they are searched, not shown.
 `serve --meaning http://127.0.0.1:11434` (`homevideo.site.meaning`; needs Ollama with
 `ollama pull embeddinggemma:300m-qat-q8_0`) also finds the videos where what is seen means about what
@@ -1313,8 +1324,23 @@ background, in `meaning.db` beside site.db, which can be deleted at any time; a 
 one question, and goes by words alone when it does not answer or something is in quotes (`&literal=1`). Opening
 the library has the model loaded ahead of the first search (`Meaning.wake`). `/api/moments` then has "like" with
 those moments (`words.alike`), and the page puts them before all others (`ALIKE`, `nearly` in
-search.js). `words.LIKE`, how near is near enough, was measured with that model on one library's
+search.js). `words.LIKE`, how near is near enough, was measured with that model on a set of
 searches: measure it again (`scripts/try_searches.py --meaning URL`) for another model.
+`/api/moments` also has "written": the documents whose typed text holds the search, and where
+(`homevideo.site.written`, from the record below; `/api/library` says `texts: true` when there are
+any). A long text holds nearly every common word somewhere, so its words count only as themselves,
+in another form or at the start of a longer one, and those that the title, the notes and the people
+don't have must stand within `CLOSE` letters of each other. The page counts them as found (`WRITTEN` in search.js)
+and shows what only the text holds under a heading of its own, after what the search is about
+(`onlyWritten`). New texts are found after the next `gather`.
+Photos by what is in the picture: `serve --looks DIR --photo-vectors sort-state.npz [--looks-python
+PYTHON]` (`homevideo.site.looks`) starts `faces/clip_words.py` as a program of its own, which turns the
+search into a CLIP vector and compares it with those `faces sort-photos` keeps (it says what
+belongs in DIR). The site itself still needs neither numpy nor onnxruntime. The page sends what a picture could show of
+the search (`&look=`, `lookOf` in search.js: no names or years, but the occasions and activities), never with something in quotes; `/api/moments` answers "looks",
+the nearest first. There is no score that says "nothing fits": a search for what no photo shows
+finds photos too, so the page says "look like it" and keeps them apart from what holds the words
+(`LOOKS`, `state.sections` in library.js). `NEAR` and `SPREAD` were measured on a large library.
 
 What every tool found, in one record (`homevideo.site.understanding`): `python -m homevideo.site
 gather --config site.json [--speech DIR] [--looking DIR]` brings the transcripts, the tapes'
@@ -1322,8 +1348,8 @@ descriptions and dates, the photo sorting, the documents' typed text (and what a
 each moment of a video) into `understanding.db` beside site.db, in one form: a `reading` per item
 and tool, its `finding`s (a kind, a value, the second in the video and on the tape, or the
 document's page), and a `description` per item and writer. It sends nothing anywhere, opens no video
-or photo, writes only what changed, and can be deleted and made again. The search still reads
-`item_words`. A new tool that reads videos, photos or documents writes its answers here: give it a
+or photo, writes only what changed, and can be deleted and made again. The search takes the
+documents' texts from it, everything else still from `item_words`. A new tool that reads videos, photos or documents writes its answers here: give it a
 name in `VERSIONS`, a line in `READERS` (and in manage.js) and a step in `Gather`. The record says
 nothing about who may see an item, so a route that uses it asks the viewer's view first
 (`App.understood`, `GET /api/admin/understanding`: Manage, Server, "What has been read"). What is
@@ -1519,7 +1545,7 @@ Pictures are served only when `image` names a file in that recipe's own folder
 (`/media/recipe/<name>/file/<file>`, `/thumb|large[/<n>]` JPEGs of the n-th picture,
 PDF/TIFF scans too, cached in `--photo-cache`; the cook page shows those, linking the original). Visibility key `recipe:<name>`; no rule = admins only.
 
-`homevideo faces` replaces Immich's face work with our own code (issue 32).
+`homevideo faces` replaces Immich's face work with our own code.
 `faces export-immich --out SNAP.db --env-file PATH/.env` copies
 Immich's people, faces, boxes, fingerprints and assets into a SQLite snapshot
 through `docker exec ... psql` in one REPEATABLE READ READ ONLY transaction
@@ -1624,8 +1650,8 @@ undone so it can't run twice. Which media rows a run added is also kept in faces
 (`add_photos:<batch>:<media id>` = path, written with the row), and the record
 holds the batch before anything is committed, so an interrupted run can be undone. `--folder-state FILE`
 remembers each folder's modification time and subfolders; the next run lists only
-folders whose own time changed (a file added or removed there) and skips the rest,
-which made a daily run over SMB take 50 minutes to find nothing; folders holding a
+folders whose own time changed (a file added or removed there) and skips the rest
+(listing them all is slow over a network share); folders holding a
 file still without a media row (error, `--limit`, time window) are listed again. The
 state is tied to the database path, the roots and the database's highest media id: another
 database, other roots, or a database restored from an older backup lists everything. A record

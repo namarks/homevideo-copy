@@ -163,6 +163,40 @@ def test_the_site_finds_what_means_the_same_for_who_may_see_it(site, model, tmp_
     assert _get(walt, url)[1]["moments"] == {} and _get(ben, url)[1]["moments"]
 
 
+def test_a_phones_video_has_moments_too(site, model, tmp_path):  # noqa: F811
+    base, app, ids = site
+    ben, walt = _login(base, "ben"), _login(base, "walt")
+    path = str(tmp_path / "nas/icloud/2019/clip.mov")
+    with app.faces.connect(write=True) as db:
+        clip = app.faces.media_id(db, path, kind="video", library="iCloud originals (NAS)", taken_at="2019-05-01T10:00:00")
+    for name, at, sure in (("Josephine Calloway", 9000, True), ("Tabitha Finch", None, True), ("Walt Calloway", 9000, False)):
+        app.faces.add_face(path, (0.2, 0.2, 0.4, 0.5), "importer", name=name, frame_ms=at, drawn=False, lock=sure)
+    app.photos.catalog(wait=True)
+    key = f"photo:{clip}"
+    import_words(app.store, [
+        {"item": key, "kind": "seen", "segments": [{"at": 0, "text": "A woman eats."}, {"at": 9, "text": "Two kids chase a ball."}]},
+        {"item": f"photo:{ids['josephine.jpg']}", "kind": "seen", "text": "Boys chase a ball."}])  # (a picture has no moments)
+    url = base + "/api/moments?q=chase&q=ball&with=Josephine%20Calloway&with=Tabitha%20Finch&with=Walt%20Calloway"
+    for _ in range(100):
+        found = _get(ben, url)[1]["moments"]
+        if found.get(key, {}).get("shot"):
+            break
+        time.sleep(0.05)
+    # One take: whoever is on it is in the shot, also when nobody knows where in it.
+    assert list(found) == [key] and (found[key]["at"], found[key]["words"]) == (9, 2)
+    assert found[key]["shot"] == ["Josephine Calloway", "Tabitha Finch", "Walt Calloway"]
+    assert found[key]["here"] == ["Josephine Calloway", "Walt Calloway"]
+    assert _get(walt, url)[1]["moments"] == {}
+    # Shared: a face nobody confirmed is not told, as on a person's page.
+    ben(base + "/api/photo-settings", "POST", {"family": True})
+    ben(base + "/api/visibility", "POST", {"items": [key], "level": "family"})
+    assert _get(walt, url)[1]["moments"][key]["shot"] == ["Josephine Calloway", "Tabitha Finch"]
+    app.meaning = Meaning(tmp_path / NAME, model.url)
+    app.follow_meaning(wait=True)
+    hit = _get(walt, base + "/api/moments?q=silly&q=off")[1]["moments"][key]
+    assert hit["at"] == 9 and hit["like"] > 0.9
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_page_puts_first_what_is_nearest_in_meaning():
     out = _node("""

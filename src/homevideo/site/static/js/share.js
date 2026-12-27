@@ -11,7 +11,7 @@ import { $, esc, state } from "./core.js";
 import { api } from "./session.js";
 import { countWords } from "./layout.js";
 import { refresh, renderGrid } from "./library.js";
-import { ph, putRules } from "./photos.js";
+import { ph } from "./photos.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -121,7 +121,6 @@ async function send(body, then) {
   renderShareBar();
   try {
     const r = await api("/api/visibility", { method: "POST", body });
-    putRules(r.rules);
     then(r);
     sh.busy = false;
     redraw();

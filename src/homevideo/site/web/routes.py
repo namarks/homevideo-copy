@@ -60,7 +60,9 @@ Routes (all but the login page and static files need a signed-in session):
                                     in a photo (import-words), with the moment
     GET  /api/moments?q=WORD&...&with=NAME&...   the one moment of each video that fits those
                                     words best with those people on screen (--meaning: or
-                                    means about the same, unless &literal=1)
+                                    means about the same, unless &literal=1), and the
+                                    documents whose typed text holds them ("written");
+                                    &look=TEXT: the photos that look like it (--looks)
     GET  /api/collections           this login's favourites and the albums (item keys it may see)
     POST /api/photo/<id>/caption    editors: {caption}: what the family says under a photo
     POST /api/favorites             {item, on}: mark an item (any login; theirs alone)
@@ -206,6 +208,10 @@ Routes (all but the login page and static files need a signed-in session):
                                     is kept as ``person:<faces.db person id>``
     POST /api/photo-people          admins: {name, on}: suggest this person's confirmed photos
     POST /api/photo-settings        admins: {family: bool}: photos on for the other logins
+    POST /api/photo-follow          admins: {login, name, dry}: share the photos with this person's
+                                    confirmed face with this login, today's and every new
+                                    one (name null: no longer); {sharing, rules} of what
+                                    changed, or with dry only {photos}: how many would be shared
     POST /api/photo-class           admins: {ids: [media id], highlight: true | false | null}: show in
                                     or keep out of Highlights (null = the classifier's say)
     POST /api/site                  admins: {title, short}: the site's name (and the
@@ -488,7 +494,7 @@ class Routes:
             asked = parse_qs(urlsplit(self.path).query)
             return self.send_json(self.app.search_moments(
                 [w[:100] for w in asked.get("q", [])[:20]], [w[:200] for w in asked.get("with", [])[:20]],
-                literal=asked.get("literal") == ["1"]))
+                literal=asked.get("literal") == ["1"], look=asked.get("look", [""])[0][:200]))
         if parts == ["api", "collections"]:
             return self.send_json(self.app.collections(user))
         if parts[:2] == ["api", "uploads"]:
@@ -828,7 +834,8 @@ class Routes:
             return self.visibility_edit(parts[1], user)
         if method == "POST" and parts in (["api", "photo-people"],
                                           ["api", "person-visibility"],
-                                          ["api", "photo-settings"]):
+                                          ["api", "photo-settings"],
+                                          ["api", "photo-follow"]):
             if not user["is_admin"]:
                 return self.error(403, "only an admin can do that")
             return self.visibility_edit(parts[1], user)

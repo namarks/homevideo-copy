@@ -61,8 +61,8 @@ from . import exif
 from .store import name_key
 
 SIZES = {"thumb": 480, "large": 2048}  # documents and recipes: pages stay readable
-# Photos: 1600 px is sharper than Immich's 1440 px preview and about 7 GB for 20,000
-# photos, against about 11 GB at 2048.
+# Photos: 1600 px is sharper than Immich's 1440 px preview and takes
+# about two thirds of the space of 2048.
 PHOTO_SIZES = {"thumb": 480, "large": 1600}
 
 
@@ -122,6 +122,24 @@ class Photos:
         self._clips: dict[int, tuple[str, float]] = {}  # media id -> ("making" | "failed", when)
         # What the classifier said (PhotoClasses, serve --photo-classes); None = no Highlights.
         self.classes = None
+        # Called after something it goes by may have changed: the faces in the catalog, the
+        # classifier's file, who may see a photo (App.follow_photos).
+        self.changed = dict
+        self._told_of = None  # which classifier's file `changed` last ran with
+        self._behind = False  # it failed: again at the next look
+
+    def tell(self) -> dict:
+        """Call `changed`, and answer what it did."""
+        # (Noted as it was before: a file that lands meanwhile is told of next time.)
+        stamp = self.classes.stamp() if self.classes else None
+        try:
+            out = self.changed()
+            self._told_of, self._behind = stamp, False
+            return out
+        except Exception as exc:  # (the photos themselves are fine)
+            self._behind = True
+            print(f"after the photo catalog changed: {exc!r}", flush=True)
+            return {}
 
     def _key_lock(self, key: str) -> threading.Lock:
         with self._lock:
@@ -155,9 +173,12 @@ class Photos:
                 self._rebuild_soon(None)
                 return {}
             with self._build_lock:  # the very first time everyone waits for one build
-                if self._cache is None:
+                built = self._cache is None
+                if built:
                     version = self.version()
                     self._cache = (version, self._build(), time.monotonic())
+            if built:
+                self.tell()
             return self._cache[1]
         if (time.monotonic() - cached[2] >= self.REBUILD_EVERY and not self._rebuilding
             and self._checking.acquire(blocking=False)):
@@ -170,8 +191,12 @@ class Photos:
                     version = self.version()
                     if version != cached[0]:
                         self._rebuild_soon(version)
-                    elif self._cache is cached:
-                        self._cache = (cached[0], cached[1], time.monotonic())
+                    else:
+                        if self._cache is cached:
+                            self._cache = (cached[0], cached[1], time.monotonic())
+                        # New photos are sorted after their faces were found.
+                        if self._behind or self.classes and self.classes.stamp() != self._told_of:
+                            threading.Thread(target=self.tell, daemon=True).start()
             finally:
                 self._checking.release()
         return self._cache[1]
@@ -192,6 +217,7 @@ class Photos:
                     else:
                         version_now = version
                     self._cache = (version_now, self._build(), time.monotonic())
+                self.tell()
             except Exception as exc:  # keep the old one; try again later
                 print(f"photo catalog rebuild failed: {exc}", flush=True)
                 if self._cache:
@@ -325,6 +351,7 @@ class Photos:
         for m, faces in fresh.items():
             cached[1][m]["faces"] = faces
             self.place_cover(cached[1][m])
+        self.tell()
 
     def refresh_people(self, person_ids) -> None:
         """refresh_faces for the photos with a face of these people (their own
@@ -1488,6 +1515,11 @@ class PhotoClasses:
             self._load()
         finally:
             self._lock.release()
+
+    def stamp(self) -> tuple[int, int] | None:
+        """Which state of the file the answers are from (None: never read)."""
+        self._fresh()
+        return self._stamp
 
     def get(self, media_id: int) -> dict | None:
         self._fresh()

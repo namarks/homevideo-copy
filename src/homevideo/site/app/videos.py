@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from functools import lru_cache
 
 from ..library import check_edit, scene_id
 from ..store import name_key
@@ -62,20 +63,34 @@ class Videos:
                                  for item, hit in hits.items() if ok(item)}
                           for term, hits in found.items()}}
 
-    def search_moments(self, asked: list[str], people: list[str], literal: bool = False) -> dict:
+    def search_moments(self, asked: list[str], people: list[str], literal: bool = False, look: str = "") -> dict:
         """GET /api/moments?q=WORD&...&with=NAME&...: {"moments": {video id: the moment
         that fits best, by its words and by who is on screen then}}
         (homevideo.site.words.moments). With ``serve --meaning`` also the videos where
         something happens that means about the same, whose moment has "like": how well it fits
         (homevideo.site.words.alike), unless ``literal`` (&literal=1: something is in quotes).
+        "written" (when there are any): {"doc:<id>": where its typed text holds the search}
+        (homevideo.site.written). And for ``look`` (&look=TEXT: what a picture shows, as it
+        was typed), "looks" (when there are any): the photos that look like it, the nearest first.
         Only what this login may see."""
         from ..words import LIKE, alike, moments, terms_of
         hidden = self.hidden_people()
         people = [p for p in dict.fromkeys(people) if not (hidden and hidden.has(p))][:8]
         sightings = {p: self.sightings(p) for p in people} if self.faces is not None else {}
 
+        @lru_cache(1)
+        def clips():
+            return {p["id"]: p for p in self.visible_photos(wait=False) if p.get("clip")}
+
         def who(item):
             kind, _, sid = item.partition(":")
+            if kind == "photo":
+                # (A phone's video is one take, so one shot. Who is on it at a time nobody
+                # knows is in that shot, but at no moment of it.)
+                clip, some_time = clips().get(int(sid)), [(1e9, 1e9)]
+                return clip and ([(0.0, float("inf"))], {
+                    p: ([s for s in seen.get(clip["path"], ()) if s] or some_time) if self.photo_shows(clip, p) else []
+                    for p, seen in sightings.items()})
             scene = self.visible_scene(sid) if kind == "scene" else None
             if scene is None:
                 return None
@@ -96,15 +111,40 @@ class Videos:
             self.follow_meaning()
             near = self.meaning.near(" ".join(asked), LIKE)
             found |= alike(index, near, self.meaning.key, terms, who) if near else {}
-        return {"moments": {item[6:]: hit for item, hit in found.items()}}
+        papers = self.search_written(terms)
+        looks = self.search_looks(look, people) if not literal else []
+        return {"moments": {(item[6:] if item.startswith("scene:") else item): hit for item, hit in found.items()}} | (
+            {"written": papers} if papers else {}) | ({"looks": looks} if looks else {})
+
+    def search_looks(self, look: str, people: list[str]) -> list[str]:
+        """The photos this login may see that look like these words, the nearest first
+        (homevideo.site.looks): of those with all these people on them, when any are named."""
+        from ..looks import MOST, NEAR, SPREAD
+        if self.looks is None or not look.strip() or not self.photos_on():
+            return []
+        near = self.looks.near(look)
+        if not near:
+            return []
+        # (Whom it may see comes first: what is hidden takes no place among the nearest.)
+        seen = [{p["id"] for p in self.visible_photos(name, wait=False) if not p.get("clip")} for name in people or [None]]
+        there = set.intersection(*seen)
+        near = [(i, how) for i, how in near if how >= NEAR and i in there][:MOST]
+        return [f"photo:{i}" for i, how in near if how >= near[0][1] - SPREAD]
+
+    def search_written(self, terms: dict[str, str]) -> dict[str, dict]:
+        """The documents this login may see whose typed text holds these words."""
+        from ..written import facts, written
+        if not terms:
+            return {}
+        docs = {i["key"]: i for i in self.visible_documents()}
+        return written(self.texts.of(docs.values()), terms, lambda key: facts(self.item_row(docs[key])))
 
     def follow_meaning(self, wait: bool = False) -> None:
         """Have the meaning of what happens in the videos at hand, as it is now."""
         index, cached = self.store.item_words(), getattr(self, "_to_mean", None)
         if cached is None or cached[0] is not index:
             cached = self._to_mean = (index, frozenset(
-                text for item, rows in index.items() if item.startswith("scene:")
-                for kind, at, text, _ in rows if kind == "seen" and at is not None))
+                text for rows in index.values() for kind, at, text, _ in rows if kind == "seen" and at is not None))
         self.meaning.follow(cached[1], wait)
 
     def sightings(self, name: str) -> dict:
@@ -186,6 +226,8 @@ class Videos:
         self.library.refresh()
         if self.meaning is not None:
             self.meaning.wake()
+        if self.looks is not None and self.photos_on():
+            self.looks.wake()
         moves, recuts = self.clip_moves(), self.recuts()  # first: one just made can change People
         edits = self.store.current_edits()
         comments = self.store.comments()
@@ -205,6 +247,8 @@ class Videos:
                 "faces": self.faces is not None, "questions": len(self.questions()),
                 "photos": self.photos_on(), "words": bool(self.store.item_words()),
                 "meaning": self.meaning is not None,
+                "looks": self.looks is not None and self.photos_on(),
+                "texts": bool(self.texts.of(self.visible_documents())),
                 "items": bool(self.visible_items()) or bool(self.visible_recipes()),
                 "clip_moves": self.visible_clip_moves(moves),
                 "recuts": self.visible_recuts(recuts)} | (

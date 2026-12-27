@@ -14,7 +14,7 @@ import { closeSections } from "./nav.js";
 import { markPlace, markTabs } from "./home.js";
 import { showAddEntry } from "./add.js";
 import { refresh, renderGrid, showOnly } from "./library.js";
-import { closePhotoView, ph, photoKey, putRules, repaintPhoto } from "./photos.js";
+import { closePhotoView, ph, photoKey, repaintPhoto } from "./photos.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -134,7 +134,7 @@ async function saveWho(level, logins = []) {
   const s = wh.s;
   wh.busy = true; wh.error = "";
   drawWho();
-  try { putRules((await api("/api/visibility", { method: "POST", body: { items: [photoKey(s)], level, logins } })).rules); }
+  try { await api("/api/visibility", { method: "POST", body: { items: [photoKey(s)], level, logins } }); }
   catch (e) { if (wh.s !== s) return; wh.busy = false; wh.error = e.message; drawWho(); return; }
   const y = window.scrollY, shown = state.shown;
   refresh(false);

@@ -125,7 +125,8 @@ class Edits:
         take that one back), who may see a person (POST
         /api/person-visibility {name, level, logins}), whose photos are suggested (POST
         /api/photo-people {name, on}), and photos on for the family (POST
-        /api/photo-settings {family: bool})."""
+        /api/photo-settings {family: bool}), and whose photos a login is shown by
+        themselves (POST /api/photo-follow {login, name, dry})."""
         data = self.read_json(most=SHARE_BYTES if what == "visibility" else 64 * 1024)
         if data is None:
             return
@@ -135,9 +136,7 @@ class Edits:
             if not isinstance(at, (int, float)) or isinstance(at, bool):
                 return self.error(400, "undo says which change to take back")
             items = self.app.store.undo_visibility(at, who, self.app.access().may_share)
-            self.app.set_viewer(user)
-            acc = self.app.access()
-            return self.send_json({"rules": {i: acc.rule(i) for i in items}})
+            return self.send_json({"rules": self.rules_now(items, user)})
         if what == "visibility":
             items, seen = data.get("items"), self.app.access()
             if not (isinstance(items, list) and items and len(items) <= SHARE_MOST
@@ -169,9 +168,7 @@ class Edits:
                 at = self.app.store.set_visibility_of(items, data.get("level"), logins, who)
             except ValueError as exc:
                 return self.error(400, str(exc))
-            self.app.set_viewer(user)
-            acc = self.app.access()
-            return self.send_json({"rules": {i: acc.rule(i) for i in items}, "undo": at})
+            return self.send_json({"rules": self.rules_now(items, user), "undo": at})
         if what == "person-visibility":
             # Who may see a person, by name (a name only typed into People lists
             # so far becomes a person in the faces database, as in the tree).
@@ -209,8 +206,45 @@ class Edits:
             self.app.share_person(name, bool(data.get("on")), who)
             return self.send_json({"share_people": sorted(self.app.share_people().values(),
                                                           key=str.lower)})
+        if what == "photo-follow":
+            return self.photo_follow(data, user)
         self.app.store.set_setting("photos_family", "1" if data.get("family") else None)
         return self.send_json({"family_on": bool(data.get("family"))})
+
+    def rules_now(self, items: list[str], user: dict) -> dict:
+        """The rules on these items, just changed. (A repeat made private takes the photo
+        shared by itself back: `App.follow_photos`.)"""
+        if self.app.photos is not None and any(i.startswith("photo:") for i in items):
+            self.app.photos.tell()
+        self.app.set_viewer(user)
+        acc = self.app.access()
+        return {i: acc.rule(i) for i in items}
+
+    def photo_follow(self, data: dict, user: dict):
+        """Admins: POST /api/photo-follow (`App.follow_photos`)."""
+        if self.app.photos is None:
+            return self.error(404, "photos are not set up on this site")
+        login, name, pid = data.get("login"), data.get("name"), None
+        if not isinstance(login, str):
+            return self.error(400, "login says whom to share with")
+        if name is not None:
+            pid = self.app.people_index()["ids"].get(name_key(name))
+            if pid is None:
+                return self.error(404, "Nobody here has that name.")
+        self.app.photos.catalog()  # (nothing is shared before it is there)
+        who, follows = user["username"], self.app.store.photo_follows()
+        follows.pop(login, None)
+        if pid is not None:
+            follows[login] = {"person_id": pid, "by": who}
+        if data.get("dry"):
+            changes = self.app.follow_photos(follows, who, dry=True)
+            return self.send_json({"photos": sum(login in to for to in changes.values())})
+        try:
+            self.app.store.set_photo_follow(login, pid, who)
+        except ValueError as exc:
+            return self.error(400, str(exc))
+        self.app.follow_photos(by=who)
+        return self.send_json({"sharing": self.app.sharing()})
 
     def photo_class_edit(self, user: dict):
         """Admins: POST /api/photo-class {ids, highlight}: show these photos in
@@ -232,6 +266,7 @@ class Edits:
         if missing:
             return self.error(404, f"no such photo: {missing[0]}")
         self.app.store.set_photo_highlight(ids, highlight, user["username"])
+        self.app.photos.tell()  # (a screenshot after all, or not one)
         return self.send_json({"classes": {str(i): self.app.photo_class(i) for i in ids}})
 
     def answer(self, qid: str, user: dict):
@@ -267,7 +302,7 @@ class Edits:
             if not (isinstance(got, list) and len(got) <= 2000
                     and all(isinstance(k, str) for k in got)):
                 raise ValueError(f"{field} is a list of items")
-            return [k for k in dict.fromkeys(got) if self.app.key_visible(k)]
+            return self.app.visible_keys(dict.fromkeys(got))
         try:
             if album_id is None:
                 add = keys("items")

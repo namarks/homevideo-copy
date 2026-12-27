@@ -280,6 +280,23 @@ CREATE TABLE IF NOT EXISTS photo_people_ids (
     username TEXT NOT NULL,
     created_at REAL NOT NULL
 );
+-- Logins the photos of one person are shared with by themselves (a login: who they are
+-- in the faces database), as the admin ``set_by`` asked. (homevideo.site.app.photos)
+CREATE TABLE IF NOT EXISTS photo_follow (
+    username TEXT PRIMARY KEY,
+    person_id INTEGER NOT NULL,
+    set_by TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+-- What came of that: the photos whose rule the site wrote itself, for which logins ('[]':
+-- it took its rule back) and when. While that is the last word on a photo
+-- (visibility_history) the site may change it; once a person has said something else,
+-- it is theirs to say.
+CREATE TABLE IF NOT EXISTS photo_followed (
+    item TEXT PRIMARY KEY,
+    logins TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 -- A rename on the People page of a name that was only typed into People lists (no
 -- person in the faces database, so no history of the rename there). The two names
@@ -1507,7 +1524,7 @@ class Store:
         that they ``may`` not choose for any more. Answers the items that were put back. (Rules on people are not undone here.)"""
         with self._visibility_changes(), self._db() as db:
             db.execute("BEGIN IMMEDIATE")
-            before: dict[str, list] = {}
+            before, now = {}, time.time()
             for r in db.execute(
                     "SELECT * FROM visibility_history WHERE item IN (SELECT item FROM visibility_history"
                     " WHERE created_at = ? AND username = ? AND item NOT LIKE 'person:%') ORDER BY id",
@@ -1519,8 +1536,80 @@ class Store:
                     continue
                 was = rows[0] if len(rows) == 2 and rows[0]["level"] is not None else None
                 back.append((item, was and (was["level"], was["logins"], was["username"])))
-            self._put_visibility(db, back, username, time.time())
+                # A photo nobody had said anything about before, or only the site
+                # (`share_followed`), is again one the site may share by itself.
+                if len(rows) == 1 and item.startswith("photo:"):
+                    db.execute("INSERT OR REPLACE INTO photo_followed (item, logins, created_at)"
+                               " VALUES (?, '[]', ?)", (item, now))
+                elif len(rows) == 2:
+                    db.execute("UPDATE photo_followed SET created_at = ? WHERE item = ? AND created_at = ?",
+                               (now, item, rows[0]["created_at"]))
+            self._put_visibility(db, back, username, now)
         return [item for item, _ in back]
+
+    def photo_follows(self) -> dict[str, dict]:
+        """login -> {"person_id", "by"}: whose photos are shared with it by themselves."""
+        return {r["username"]: {"person_id": r["person_id"], "by": r["set_by"]}
+                for r in self._db().execute("SELECT * FROM photo_follow ORDER BY username")}
+
+    def set_photo_follow(self, login: str, person_id: int | None, username: str) -> None:
+        """Share this person's photos with ``login`` by themselves (None: no longer).
+        `share_followed` does the sharing."""
+        user = self.get_user(login)
+        if person_id is not None and (user is None or user["is_admin"]):
+            raise ValueError("choose a login that doesn't manage the site")
+        with self._db() as db:
+            db.execute("DELETE FROM photo_follow WHERE username = ?", (login,))
+            if person_id is not None:
+                db.execute("INSERT INTO photo_follow (username, person_id, set_by, created_at)"
+                           " VALUES (?, ?, ?, ?)", (login, person_id, username, time.time()))
+
+    @staticmethod
+    def _followed_changes(db, work) -> dict[str, list[str]]:
+        """{photo: the logins its rule should name now ([]: no rule)} where that is
+        not what the site wrote last. See `share_followed`."""
+        rules = {r["item"]: r for r in db.execute("SELECT * FROM visibility WHERE item LIKE 'photo:%'")}
+        said = {r["item"]: r["created_at"] for r in db.execute(
+            "SELECT item, created_at FROM visibility_history WHERE id IN (SELECT MAX(id) FROM"
+            " visibility_history WHERE item LIKE 'photo:%' GROUP BY item)")}
+        wrote = {r["item"]: r for r in db.execute("SELECT * FROM photo_followed")}
+        said.update((item, r["created_at"]) for item, r in rules.items())
+        decided: dict[str, dict | None] = {
+            item: {"level": rules[item]["level"], "logins": json.loads(rules[item]["logins"])}
+            if item in rules else None
+            for item, at in said.items() if item not in wrote or wrote[item]["created_at"] != at}
+        for table in ("owners", "deleted"):  # (theirs alone to share)
+            decided.update((r["item"], None) for r in db.execute(f"SELECT item FROM {table}"))
+        want = work(decided)
+        admins = {r["username"] for r in
+                  db.execute("SELECT username FROM users WHERE is_admin = 1 AND disabled = 0")}
+        out = {}
+        for item in {*want, *(i for i, r in wrote.items() if r["logins"] != "[]")} - decided.keys():
+            logins = sorted({*want[item], *admins}) if want.get(item) else []
+            if logins != (json.loads(wrote[item]["logins"]) if item in wrote else []):
+                out[item] = logins
+        return out
+
+    def share_followed(self, work, username: str, dry: bool = False) -> dict[str, list[str]]:
+        """Give photos the rule that follows from who is in them, where no person has
+        said who may see them. ``work``: handed {photo: the rule a person chose for it, or
+        None when they said nobody's or it is somebody's own}, it answers {photo: the
+        logins to share it with}; it is asked again inside the transaction that writes,
+        so what an admin just made private is never shared after all. A photo that no
+        longer belongs in it loses the rule the site gave it. (The admins, who see a
+        photo without a rule, are named in the rule, so none of them loses it.)
+        Answers what changed (``dry``: what would)."""
+        changes = self._followed_changes(self._db(), work)
+        if dry or not changes:
+            return changes
+        with self._visibility_changes(), self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changes, now = self._followed_changes(db, work), time.time()
+            self._put_visibility(db, [(item, ("logins", json.dumps(logins), username) if logins else None)
+                                      for item, logins in changes.items()], username, now)
+            db.executemany("INSERT OR REPLACE INTO photo_followed (item, logins, created_at) VALUES (?, ?, ?)",
+                           [(item, json.dumps(logins), now) for item, logins in changes.items()])
+        return changes
 
     @staticmethod
     def _put_visibility(db, rules: list[tuple[str, tuple | None]], username: str, now: float) -> None:

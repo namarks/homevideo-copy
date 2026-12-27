@@ -170,6 +170,11 @@ def _mark(*what) -> str:
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
+def text_mark(files: list[dict]) -> str:
+    """The mark of what was read from these files of a document."""
+    return _mark(VERSIONS["text"], [[f["n"], f["sha256"] or f["path"]] for f in files])
+
+
 def _stat(path: Path):
     try:
         return path.stat()
@@ -394,7 +399,7 @@ class Gather:
         from .items import TEXT_MIMES
         had = self._had(db, "text")
         for item, doc in (self.docs or {}).items():
-            mark = _mark(VERSIONS["text"], [[f["n"], f["sha256"] or f["path"]] for f in doc["files"]])
+            mark = text_mark(doc["files"])
             if self._same(had.get(item), mark):
                 continue
             found, away = [], False

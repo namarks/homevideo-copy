@@ -1293,6 +1293,39 @@ async function desktop(browser) {
   await page.fill("#q", "");
   await page.evaluate(() => { location.hash = "lib=1"; });
 
+  step = "the search finds a letter by the words in it, after what has them in its title";
+  await page.fill("#q", "parcel friday");
+  await shown(page, '#grid .group:has-text("Written in letters and papers")');
+  check(/“.*Your parcel came on Friday.*”/.test(await page.textContent('main.results .card:has-text("Letter from Bruna") .deep')), "the card doesn't say where the letter has it");
+  await page.click('main.results .card:has-text("Letter from Bruna")');
+  await shown(page, "#doc-page .rd-row");
+  await page.click("#doc-page [data-rd-close]");
+  await gone(page, "#photo-view");
+  await page.fill("#q", 'parcel friday "ox"');  // (too short to be asked for: it has to be there all the same)
+  await page.waitForFunction(() => /Nothing matches/.test(document.querySelector("#grid").textContent));
+  await page.waitForResponse(r => /api.moments.*parcel/.test(r.url()), { timeout: 1500 }).catch(() => {});
+  check(!(await page.locator("main.results .card").count()), "a letter was found that doesn't hold every word");
+  await page.fill("#q", "lighthouse skipper");
+  await page.waitForFunction(() => { const g = [...document.querySelectorAll("#grid h2.group")].map(x => x.textContent);
+    return g.length && /^Written in letters/.test(g[g.length - 1]); });
+  await page.fill("#q", "");
+  await page.evaluate(() => { location.hash = "lib=1"; });
+
+  step = "the search finds photos by what is in them: the nearest first, the others below";
+  await page.fill("#q", "a kite at Christmas");
+  await page.waitForFunction(() => /^Photos that look like it/.test((document.querySelector("#grid h2.group") || {}).textContent || "")
+    && document.querySelector("#grid .gsec .tiles [data-open-item^='photo:']"));
+  const kites = await page.evaluate(() => [...document.querySelectorAll("#grid h2.group")].map(x => x.textContent));
+  check(/^Photos that look like it \d+ photos/.test(kites[0]) && !kites.some(x => /^More photos/.test(x)), `photos by what is in them stand as ${kites.join(", ")}`);
+  await page.fill("#q", "silly antics kite");
+  await page.waitForFunction(() => /^Best matches .* and 12 photos/.test((document.querySelector("#grid h2.group") || {}).textContent || ""));
+  const below = await page.evaluate(() => [...document.querySelectorAll("#grid h2.group")].map(x => x.textContent));
+  check(/^More photos that look like it/.test(below[below.length - 1]), `the other photos stand as ${below.join(", ")}`);
+  await page.fill("#q", '"kite"');
+  await page.waitForFunction(() => /Nothing matches/.test(document.querySelector("#grid").textContent));
+  await page.fill("#q", "");
+  await page.evaluate(() => { location.hash = "lib=1"; });
+
   step = "a search few things answer in full: the best matches first, then what fits the rest";
   const everyone = await page.evaluate(async () => (await (await fetch("/api/library")).json()).scenes.find(s => s.people.length && !s.blank).people[0]);
   await page.fill("#q", `${everyone} zeppelin`);
@@ -1320,6 +1353,20 @@ async function desktop(browser) {
   await page.waitForFunction(() => /Nothing matches/.test(document.querySelector("#grid").textContent));
   await page.fill("#q", "zeppelin");
   await page.waitForFunction(() => /Nothing matches/.test(document.querySelector("#grid").textContent));
+  await page.fill("#q", "");
+  await page.evaluate(() => { location.hash = "lib=1"; });
+
+  step = "a phone's video is found by what happens in it, and opens there";
+  await page.fill("#q", "feeds geese");
+  const geese = page.locator("main.results .item-card[data-at]");
+  await geese.first().waitFor();
+  check(await geese.count() === 1 && /^Someone in a red scarf feeds the geese\. at 0:03$/.test((await geese.locator(".deep").textContent()).trim()), "the phone's video doesn't say what happens in it");
+  await geese.click();
+  await page.waitForFunction(() => { const v = document.querySelector("#pv-clip"); return !v.hidden && v.played.length; });
+  const from = await page.evaluate(() => document.querySelector("#pv-clip").played.start(0));
+  check(from > 0.5 && from < 1, `the phone's video plays from ${from}, not from just before the moment`);
+  await page.keyboard.press("Escape");
+  await gone(page, "#photo-view");
   await page.fill("#q", "");
   await page.evaluate(() => { location.hash = "lib=1"; });
 
@@ -1805,6 +1852,27 @@ async function desktop(browser) {
   await cards.nth(0).click();
   await shown(page, "#photo-view");
   await page.keyboard.press("Escape");
+
+  step = "Manage: the photos a login is in, shared by themselves";
+  await page.evaluate(() => { location.hash = "view=sharing"; });
+  await page.click('[data-mg-follow="walt"]');
+  await page.fill("#mg-follow-name", "Nobody Known");
+  await page.click("#mg-follow-form button[type=submit]");
+  await shown(page, '.mg-follows :text("Nobody here has that name")');
+  await page.fill("#mg-follow-name", "Sam Example");
+  await page.click("#mg-follow-form button[type=submit]");
+  await shown(page, "[data-mg-follow-yes]");
+  const more = +/will see (\d+) more/.exec(await page.textContent(".mg-follow"))[1];
+  check(more > 0, "no photos of Sam to share in the made-up library");
+  check(plain(await rules()) === plain(rulesWas), "photos were shared before the answer");
+  await page.click("[data-mg-follow-yes]");
+  await shown(page, '.mg-follows :text("Sees photos of Sam Example")');
+  const own = Object.entries(await rules()).filter(([k, r]) => !(k in rulesWas) && r.level === "logins" && r.logins.includes("walt"));
+  check(own.length === more, `${own.length} photos of Sam shared, not ${more}`);
+  await page.click('[data-mg-unfollow="walt"]');
+  await shown(page, '[data-mg-follow="walt"]');
+  check(plain(await rules()) === plain(rulesWas), "stopping did not take the site's own rules back");
+  await page.click("#admin-close");
 
   step = "Manage: the server, and Back";
   await page.click("#me-btn");

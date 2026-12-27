@@ -62,6 +62,19 @@ class Meaning:
         return {demo.DONE[0]: 0.9} if "silly" in phrase else {}
 
 
+class Looks:
+    """In place of the program that knows what is in a photo: every one has a kite."""
+
+    def __init__(self, photos):
+        self.photos = photos
+
+    def wake(self):
+        pass
+
+    def near(self, text):
+        return [(i, 5.0) for i in sorted(self.photos.catalog())] if "kite" in text else []
+
+
 def test_site_in_a_browser(tmp_path):
     missing = _playwright()
     if missing:
@@ -70,6 +83,7 @@ def test_site_in_a_browser(tmp_path):
         pytest.skip(missing)
     app = demo.demo_app(demo.build(tmp_path / "demo"))
     app.meaning = Meaning()
+    app.looks = Looks(app.photos)
     httpd = SiteServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:

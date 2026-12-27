@@ -26,6 +26,8 @@ class Viewer:
         self._req.hidden = self._req.hidden_ids = self._req.hidden_merged = None
         self._req.login_names = None
         self._req.whole = 0
+        if user is None:  # (a new request: see `followed_rules`)
+            self._req.followed = self._follow_no
 
     def logins(self) -> list[dict]:
         """For admins: every login and its state (``Store.users``), with whether it may
@@ -34,9 +36,16 @@ class Viewer:
                  if k != "can_watch" or (self.media and self.media.enabled)} for u in self.store.users()]
 
     def sharing(self) -> dict:
-        """For admins: every login, and whether the other ones see shared photos at all."""
+        """For admins: every login, and whether the other ones see shared photos at all.
+        ``follows``: the person whose photos are shared with a login by themselves."""
         keys = ("username", "display_name", "is_admin", "disabled", "can_watch")
-        return {"logins": [{k: u[k] for k in keys if k in u} for u in self.logins()],
+        follows = self.store.photo_follows() if self.faces is not None else {}
+        ids = self.faces.survivors({f["person_id"] for f in follows.values()}) if follows else {}
+        names = self.people_index()["now"] if follows else {}
+        who = {login: names.get(ids[f["person_id"]]) for login, f in follows.items()}
+        return {"logins": [{k: u[k] for k in keys if k in u}
+                           | ({"follows": "" if self.is_hidden(who[u["username"]]) else who[u["username"]] or ""}
+                              if u["username"] in who else {}) for u in self.logins()],
                 "photos_family": self.store.setting("photos_family") == "1"}
 
     def circle(self) -> dict:

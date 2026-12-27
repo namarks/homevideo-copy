@@ -12,7 +12,7 @@ import {
 } from "./video.js";
 import { readHash } from "./address.js";
 import { openSceneAt } from "./people.js";
-import { openPhotoView } from "./photos.js";
+import { openPhotoView, playClip } from "./photos.js";
 import { closeSections } from "./nav.js";
 import { saveProgress } from "./home.js";
 
@@ -53,6 +53,7 @@ setup.push(() => {
       const kind = itemKind(state.results.find(x => x.id === t.dataset.openItem) || {});
       const same = state.results.filter(x => itemKind(x) === kind && !state.inside.has(x.id));  // (what stands there: not what is in the stacks)
       openPhotoView(same, same.findIndex(x => x.id === t.dataset.openItem));
+      if (+t.dataset.at > 0) playClip(Math.max(0, +t.dataset.at - 2));  // (a phone's video: where it was found)
       return;
     }
     if (t.dataset.clutter) {

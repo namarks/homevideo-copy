@@ -50,21 +50,23 @@ class Photos:
         ``wait=False``: none yet while the photo catalog is first being built."""
         if self.photos is None:
             return []
-        acc = self.access()
-        admin = acc is None or acc.admin
         sees = self.photo_test()
-        key = name_key(name) if name else None
         if self.is_hidden(name):
             return []
         out = []
         for photo in self.photos.catalog(wait=wait).values():
             if not sees(photo["id"]):
                 continue
-            if key and not any(f["name"] and name_key(f["name"]) == key
-                               and (admin or f["locked"]) for f in photo["faces"]):
+            if name and not self.photo_shows(photo, name):
                 continue
             out.append(self.photo_seen(photo))
         return out
+
+    def photo_shows(self, photo: dict, name: str) -> bool:
+        """Whether this login is told that this person is on the photo."""
+        acc, key = self.access(), name_key(name)
+        admin = acc is None or acc.admin
+        return any(f["name"] and name_key(f["name"]) == key and (admin or f["locked"]) for f in photo["faces"])
 
     def photo_seen(self, photo: dict) -> dict:
         """The photo without the faces of people this login may not see."""
@@ -100,6 +102,73 @@ class Photos:
         index = self.people_index()
         self.store.set_photo_person(name, on, user, index["ids"].get(name_key(name)),
                                     index["now"])
+
+    def follow_photos(self, follows: dict[str, dict] | None = None, by: str | None = None,
+                      dry: bool = False) -> dict[str, list[str]]:
+        """Share the photos of a person with the login that is theirs
+        (`Store.photo_follows`), after the faces in the catalog, the sorting of
+        the photos or a photo's own rule changed and after an admin chose whose photos go
+        to whom. A photo is of someone when a person
+        confirmed their face in it: a guess shares nothing, and a face that is taken off
+        them ends the sharing. Left out: screenshots, photographed papers, a picture not
+        sorted yet (`sort-photos` says it is neither), all but one of a group of repeats, and
+        every repeat of a photo an admin keeps from that login. Where an admin or an owner has said who
+        sees a photo, that stands (`Store.share_followed`)."""
+        if self.photos is None or self.faces is None or not self.photos.ready():
+            return {}
+        # One at a time, each going by what is so once it is its turn: whoever changes
+        # something and then calls this has the last word over one that began before.
+        with self._following:
+            changes = self._follow_photos(follows, by, dry)
+            if changes and not dry:
+                self._followed = {**self._followed, **dict.fromkeys(changes, self._follow_no + 1)}
+                self._follow_no += 1
+        return changes
+
+    def followed_rules(self) -> dict[str, dict | None]:
+        """{item: its rule now} of the photos that `follow_photos` shared or took back since
+        this request began, for an admin: the answer to whatever they changed says so
+        (`send_json`). Whoever's look did it: one in the background may have been first to
+        see what this request changed."""
+        since, acc = getattr(self._req, "followed", self._follow_no), self.access()
+        if since == self._follow_no or acc is None or not acc.admin:
+            return {}
+        items = [i for i, no in self._followed.items() if no > since]
+        rules = self.store.visibility()
+        return {i: {k: rules[i][k] for k in ("level", "logins")} if i in rules else None
+                for i in sorted(items) if acc.can_see(i)}
+
+    def _follow_photos(self, follows, by, dry) -> dict[str, list[str]]:
+        if follows is None:
+            follows = self.store.photo_follows()
+        into = self.people_index()["into"]  # (somebody merged away is who they became)
+        catalog, classes = self.photos.catalog(wait=False), self.photos.classes
+        chosen = self.store.photo_highlights() if classes else {}
+
+        def fits(photo: dict) -> bool:
+            if classes is None or photo.get("clip"):  # (videos are never sorted)
+                return True
+            entry = classes.get(photo["id"])
+            return entry is not None and classes.effective(entry, chosen.get(photo["id"])) not in (
+                "Screenshots", "Documents & receipts")
+
+        def work(decided: dict[str, dict | None]) -> dict[str, set[str]]:
+            out: dict[str, set[str]] = {}
+            for login, follow in follows.items():
+                person = into.get(follow["person_id"], follow["person_id"])
+                theirs = {mid for mid, p in catalog.items() if fits(p) and any(
+                    f["locked"] and into.get(f["person_id"], f["person_id"]) == person for f in p["faces"])}
+                for mid in theirs:
+                    same = classes.similar(mid) if classes else []
+                    if same and next(m for m in same if m in theirs) != mid:
+                        continue
+                    kept = (decided[f"photo:{m}"] for m in same if f"photo:{m}" in decided)
+                    if any(not r or r["level"] != "family" and login not in r["logins"] for r in kept):
+                        continue
+                    out.setdefault(f"photo:{mid}", set()).add(login)
+            return out
+        by = by or next((f["by"] for f in follows.values()), None) or self.store.keeper()
+        return self.store.share_followed(work, by, dry) if by else {}
 
     def photo_public(self, photo: dict, share_keys=None) -> dict:
         """A photo as this login is told about it: names only from faces a person

@@ -2,8 +2,8 @@
 // One of the page's files (browser modules, no build step): main.js loads them all.
 
 import {
-  ALBUMS_OF, CLUTTER, CLUTTER_KEYS, FACETS, FAVORITES, KIND_LABELS, MONTHS, SEASON_MONTHS, SHARED, coverAt,
-  itemKind, itemRow, matches, naturalKey, nearly, parseQuery, photoShown, sceneValues, setSharing, shortNamesOf, typeOf, widerOf
+  ALBUMS_OF, CLUTTER, CLUTTER_KEYS, FACETS, FAVORITES, KIND_LABELS, LOOKS, MONTHS, SEASON_MONTHS, SHARED, coverAt,
+  itemKind, itemRow, lookOf, matches, naturalKey, nearly, onlyWritten, parseQuery, photoShown, sceneValues, setSharing, shortNamesOf, typeOf, widerOf
 } from "./search.js";
 import { $, enc, esc, state } from "./core.js";
 import { api } from "./session.js";
@@ -48,6 +48,8 @@ export async function load() {
   state.requestsNew = data.requests_new || 0;
   deep.on = !!data.words;
   deep.meaning = !!data.meaning;
+  deep.texts = !!data.texts;
+  deep.looks = !!data.looks;
   setSharing(data.sharing, state.user.username);
   setCircle(data.circle, state.user.username);
   state.clipMoves = data.clip_moves || [];
@@ -80,6 +82,7 @@ export async function loadItems(quiet = false) {
   if (quiet && keys(rows) === keys(state.items)) return;
   state.items = rows;
   setScenes(state.scenes);
+  momentsChanged();  // (while photos were still being gathered, none was found)
   refresh(false);
   renderAround();  // (a video opened before they arrived: the rest of its day)
   // The address named one before they arrived. (Not among them, and no more on
@@ -235,6 +238,7 @@ export function gridPlayList() {
   setPlayList(state.results.map(s => s.id), `${where}, ${order}`);
 }
 
+const FIRST = { others: 8, photos: 12 };  // of a search, at the top, when there are photos that look like it
 const sortScenes = list => inOrder(list, sortMode());
 
 export function refresh(persist = true) {
@@ -256,15 +260,36 @@ export function refresh(persist = true) {
   // Documents and recipes were not taken anywhere: no map of them.
   const kinds = activeKinds();
   document.body.classList.toggle("no-places", !!stackShown() || (kinds.size > 0 && [...kinds].every(k => k === KIND_LABELS.document || k === KIND_LABELS.recipe)));
-  const parts = state.parsed.filter(p => p.kind === "text"), moments = momentsLookup(parts, [...f.people]);
+  const parts = state.parsed.filter(p => p.kind === "text"), moments = momentsLookup(parts, [...f.people], lookOf($("#q").value, state.parsed));
   state.results = sortScenes(state.pool.filter(s => matches(s, f, text)));
-  state.near = nearly(state.pool, f, parts, state.results.length, moments);
+  // What only the text of a document holds comes after what the search is about: a long
+  // article says many things in passing. And photos that look like it are a guess: the
+  // nearest few stand with the best matches, the others further down.
+  const photos = state.results.filter(s => LOOKS.ids.has(s.id)).sort((a, b) => LOOKS.ids.get(a.id) - LOOKS.ids.get(b.id));
+  const texts = state.results.filter(s => !LOOKS.ids.has(s.id) && onlyWritten(s, text)), apart = new Set([...photos, ...texts]);
+  const others = apart.size ? state.results.filter(s => !apart.has(s)) : state.results;
+  state.near = nearly(apart.size ? state.pool.filter(s => !apart.has(s)) : state.pool, f, parts, others.length, moments);
+  let best = [], rest = others;
+  const loose = !!state.near && state.near.loose;
   if (state.near) {
-    const best = state.near.best.flatMap(sortScenes), { rest, loose, alike } = state.near;
-    state.near = { best: best.length, rest: rest.length, loose, alike };
-    state.results = [...best, ...sortScenes(rest)];
+    best = state.near.best.flatMap(sortScenes);
+    rest = sortScenes(state.near.rest);
+    state.near = { best: best.length + photos.length + texts.length, rest: rest.length, loose, alike: state.near.alike };
     ({ f, text } = activeFilters());
   }
+  const first = photos.length ? FIRST.others : best.length, all = { items: rest };
+  // (With nothing that surely fits, only what looks like it: a guess is called one.)
+  const some = best.length || (!loose && rest.length) || texts.length ? FIRST.photos : photos.length;
+  const top = best.length ? { label: "Best matches", short: "Best" } : { label: "Photos that look like it", short: "Photos" };
+  state.sections = [
+    { ...top, items: [...best.slice(0, first), ...photos.slice(0, some)] },
+    { label: "More like it", short: "More", items: best.slice(first) },
+    ...(loose ? [] : [all]),
+    { label: "Written in letters and papers", short: "Written", items: texts },
+    { label: "More photos that look like it", short: "Photos", items: photos.slice(some) },
+    ...(loose ? [all] : []),
+  ].filter(x => x.items.length);
+  state.results = state.sections.flatMap(x => x.items);
   $("#sort option[value=tape]").disabled = sortMode() !== "tape" && !state.results.some(s => s.tape);
   state.shown = GRID_STEP;
   renderChips(); renderFacets(f, text); renderGrid();
@@ -540,7 +565,7 @@ export function cardOf(s, form = "") {
 function tile(s) {
   const hit = deepHit(s), says = !!(s.caption || hit);
   const words = [s.clip ? "Video" : "Photo", s.caption || s.title, s.people.join(", "), s.area, s.date_label].filter(Boolean).join(", ");
-  return `<a class="card item-card tile${says ? " says" : ""}" href="#" data-open-item="${esc(s.id)}" data-r="${ratioOf(s)}" aria-label="${esc(words)}">
+  return `<a class="card item-card tile${says ? " says" : ""}" href="#" data-open-item="${esc(s.id)}"${s.clip && hit && hit.at ? ` data-at="${hit.at}"` : ""} data-r="${ratioOf(s)}" aria-label="${esc(words)}">
       <div class="thumb"><img loading="lazy" decoding="async" src="/media/photo/${s.mid}/thumb${coverAt(s)}" alt="" data-drop-broken>${s.clip ? `<span class="kind-tag">▶ Video</span>` : ""}${favMark(s)}${visBadge(s, true)}</div>
       <div class="card-text">${s.caption ? `<div class="title cap">${esc(s.caption)}</div>` : s.title ? `<div class="title">${esc(s.title)}</div>` : ""}${deepLine(hit)}<div class="more-of">${whoWhere(s)}<div class="when${s.year ? "" : " unknown"}">${esc(s.date_label)}</div></div></div></a>`;
 }
@@ -641,15 +666,17 @@ export function renderGrid() {
     renderJumps();
     return;
   }
-  const best = state.near ? state.near.best : 0;
   // What belongs together stands as a stack where one looks around; a search finds the
   // things themselves, and so does an album. (While picking what to share, each is there to tap.)
   const open = stackShown(), whole = text.length || state.near || open || f.albums.size || f.mine.size || picking();
   // (``near``: a search still, whose words now only order what is found.)
-  const { rows, inside } = whole ? { rows: all.slice(best), inside: state.inside } : folded(all, stacks());
-  state.inside = inside;
-  gr.total = best + rows.filter(s => !s.mark).length;
-  gr.groups = [...(best ? bestOf(all.slice(0, best)) : []), ...layoutOf(rows, sortMode(), shortName, open ? { articles: "rows" }[open.kind] || open.kind : "")];
+  gr.total = 0;
+  gr.groups = state.sections.flatMap(({ label, short, items }) => {
+    const { rows, inside } = label || whole ? { rows: items, inside: state.inside } : folded(items, stacks());
+    state.inside = inside;
+    gr.total += rows.filter(s => !s.mark).length;
+    return label ? bestOf(rows, label, short) : layoutOf(rows, sortMode(), shortName, open ? { articles: "rows" }[open.kind] || open.kind : "");
+  });
   $("#grid").innerHTML = "";
   drawTo(state.shown);
   renderJumps();

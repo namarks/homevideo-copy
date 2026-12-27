@@ -111,7 +111,8 @@ class Tree:
             return True
         key = name_key(name)
         if (f"person:{person_id}" in self.store.visibility()
-            or key in self.store.photo_people(self.people_index()["now"])):
+            or key in self.store.photo_people(self.people_index()["now"])
+            or any(f["person_id"] == person_id for f in self.store.photo_follows().values())):
             return True
         edits = self.store.current_edits()
         if any(name_key(p) == key for sid, scene in self.library.scenes.items()

@@ -103,11 +103,11 @@ async function saveVis(box, level) {
   const items = box.dataset.visItems.split("\n").filter(Boolean);
   const r = await api("/api/visibility", { method: "POST",
     body: { items, level: level || null, logins } });
-  putRules(r.rules);
   return r.rules;
 }
 
-/** Items have new rules ({"photo:3": rule or null}): say so wherever the page holds them. */
+/** Items have new rules ({"photo:3": rule or null}): say so wherever the page holds them.
+ *  (`api` does this with the `rules` in the answer to any change.) */
 export function putRules(rules) {
   for (const s of state.scenes) if (`scene:${s.id}` in rules) s.visibility = rules[`scene:${s.id}`];
   // The same photo or document can sit in the photo grid, the library, a
@@ -640,7 +640,7 @@ function setLive(p) {
 // plays its own copy of the video, which is made the first time anyone asks (the
 // phone's file is one most browsers can't play), so the first play can take a
 // moment and says so.
-const pvClip = { mid: null, ask: 0, timer: null };
+const pvClip = { mid: null, ask: 0, timer: null, at: 0 };
 
 function setClip(p) {
   const vid = $("#pv-clip"), btn = $("#pv-clip-btn");
@@ -676,8 +676,10 @@ function canPlay() {
   return playsOf(yes("video/quicktime"), yes('video/mp4; codecs="hvc1.1.6.L123.B0"'), Math.max(screen.width, screen.height));
 }
 
-function playClip() {
+/** Play the open video, from ``at`` seconds on. */
+export function playClip(at = 0) {
   const mid = pvClip.mid, ask = ++pvClip.ask;
+  pvClip.at = at;
   if (!mid) return;
   const vid = $("#pv-clip"), btn = $("#pv-clip-btn"), say = t => { $("#pv-load").textContent = t; };
   btn.disabled = true;
@@ -709,11 +711,12 @@ function playClip() {
 
 setup.push(() => {
   $("#pv-clip-btn").addEventListener("click", ev => { ev.stopPropagation(); playClip(); });
+  $("#pv-clip").addEventListener("loadedmetadata", () => { if (pvClip.at) $("#pv-clip").currentTime = pvClip.at; });
   $("#pv-clip").addEventListener("error", () => {
     if (!pvClip.mid || !$("#pv-clip").getAttribute("src")) return;
     if (pvClip.version === "original" && pvClip.plain !== pvClip.mid) {
       pvClip.plain = pvClip.mid;  // this browser can't after all: the copy instead
-      return playClip();
+      return playClip(pvClip.at);
     }
     $("#pv-clip").hidden = true; $("#pv-clip-btn").hidden = false; $("#pv-clip-btn").disabled = false;
     $("#pv-load").textContent = "This video can't be played right now.";

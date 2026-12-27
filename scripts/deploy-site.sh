@@ -168,7 +168,8 @@ if [ "$old" != "$new" ]; then
   code="$(server_files "$old" "$new")"
   echo "from $(git rev-parse --short "$old") to $(git rev-parse --short "$new"): $(git rev-list --count "$old..$new") commits"
   echo "  page files changed: $page   server files changed: $code"
-  git log --oneline --no-decorate "$old..$new" | sed 's/^/    /' | head -40
+  # (sed reads the list to its end: head would close it early, and pipefail end this script.)
+  git log --oneline --no-decorate "$old..$new" | sed -n '1,40s/^/    /p'
 fi
 if [ "$owed" -gt 0 ]; then
   echo "the site still runs $(git rev-parse --short "$live"): $owed server files differ from $(git rev-parse --short "$new")"

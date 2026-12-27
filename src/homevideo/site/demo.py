@@ -401,6 +401,8 @@ def _words(store, app) -> None:
             {"at": 3.0 * i, "text": DONE[(n + i) % len(DONE)]} for i in range(3)]})
     for n, photo in enumerate(sorted(app.photos.catalog())[:4]):
         records.append({"item": f"photo:{photo}", "kind": "seen", "text": SEEN[n % len(SEEN)]})
+    records.append({"item": f"photo:{max(i for i, p in app.photos.catalog().items() if p.get('clip'))}", "kind": "seen", "segments": [
+        {"at": 0, "text": "A pond with nobody at it."}, {"at": 2.6, "text": "Someone in a red scarf feeds the geese. (birds, bread)"}]})
     import_words(store, records)
 
 

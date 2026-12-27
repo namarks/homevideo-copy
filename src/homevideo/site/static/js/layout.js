@@ -193,10 +193,10 @@ export function ofTime(label) {
 /** Where among ``groups`` something of a time first stands, in whichever order they are (-1: nowhere). */
 export const groupAt = (groups, label) => groups.findIndex(g => g.all.some(ofTime(label)));
 
-/** The best finds of a search as one group, each form in the order they come in. */
-export function bestOf(list) {
+/** Some finds of a search as one group under a heading, each form in the order they come in. */
+export function bestOf(list, label, short) {
   const blocks = FORMS.map(form => ({ form, sub: "", note: "", items: list.filter(s => formOf(s) === form) })).filter(b => b.items.length);
-  return [{ label: "Best matches", short: "Best", items: list, all: list, links: [], blocks }];
+  return [{ label, short, items: list, all: list, links: [], blocks }];
 }
 
 /** The people on it that its title doesn't already name (by first name). */

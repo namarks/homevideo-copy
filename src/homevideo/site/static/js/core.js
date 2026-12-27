@@ -19,7 +19,7 @@ export const histState = () => {
 export const state = {
   user: null, scenes: [], items: [], byId: new Map(), vocab: {}, aliases: {}, shown: 0,
   picked: Object.fromEntries(FACETS.map(([k]) => [k, new Set()])),
-  parsed: [], results: [], inside: new Set(), open: null, editing: false, expanded: new Set(),
+  parsed: [], results: [], sections: [], inside: new Set(), open: null, editing: false, expanded: new Set(),
   hideCls: new Set(CLUTTER_KEYS),  // (inside: the ids of what stands in a stack of the grid, stacks.js)
   filters: null,  // {under} while a phone's Filters sheet is open (filters.js)
   playList: null,  // {ids, label}: the row or list the open video came from (library.js setPlayList)

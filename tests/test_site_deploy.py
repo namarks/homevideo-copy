@@ -217,6 +217,30 @@ def test_deploy_script_moves_page_changes_and_holds_server_changes(tmp_path):
     assert dirty.returncode == 1 and "local changes" in dirty.stderr and head() == second
 
 
+def test_deploy_script_moves_past_a_long_list_of_commits(tmp_path):
+    """The first 40 are listed, and the rest doesn't end the script before it checks them out."""
+    def git(*words, cwd, **more):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "-c", "commit.gpgsign=false", *words], cwd=cwd, check=True,
+                              capture_output=True, text=True, **more).stdout.strip()
+    origin, tree = tmp_path / "origin", tmp_path / "site"
+    origin.mkdir()
+    git("init", "-q", "-b", "main", cwd=origin)
+    git("commit", "-q", "--allow-empty", "-m", "one", cwd=origin)
+    git("clone", "-q", str(origin), str(tree), cwd=tmp_path)
+    git("checkout", "-q", "--detach", cwd=tree)
+    page = "src/homevideo/site/static/app.css"
+    git("fast-import", "--quiet", cwd=origin, input="".join(
+        f"commit refs/heads/main\ncommitter t <t@example.invalid> {n} +0000\ndata <<END\n{n} {'long ' * 40}\nEND\n"
+        + ("from refs/heads/main^0\n" if n == 1 else "") + f"M 100644 inline {page}\ndata <<END\n{n}\nEND\n"
+        for n in range(1, 1501)))
+    env = {**os.environ, "HOME": str(tmp_path), "SITE_WORKTREE": str(tree), "SITE_URL": "http://127.0.0.1:9"}
+    done = subprocess.run(["bash", str(REPO / "scripts" / "deploy-site.sh")], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert git("rev-parse", "HEAD", cwd=tree) == git("rev-parse", "main", cwd=origin)
+    assert "1500 commits" in done.stdout and sum("long long" in x for x in done.stdout.splitlines()) == 40
+
+
 def test_deploy_script_notices_a_restart_that_is_still_owed(tmp_path):
     """An earlier run moved the checkout and never restarted: the site still runs
     the code from before. Running the script again must not call that done."""

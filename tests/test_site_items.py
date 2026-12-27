@@ -128,6 +128,21 @@ def _json(call, url):
     return status, json.loads(body) if status == 200 else None
 
 
+def test_a_stack_of_documents_is_listed_once_not_for_each(docs_site, monkeypatch):
+    base, app, ids = docs_site
+    ben, walt = _login(base, "ben"), _login(base, "walt")
+    docs = [f"doc:{i}" for i in ids.values()]
+    shown = [k for k in docs if k != f"doc:{ids['Elsewhere']}"]
+    real, listed = app.listed_items, []
+    monkeypatch.setattr(app, "listed_items", lambda: listed.append(1) or real())
+    made = ben(base + "/api/albums", "POST", {"title": "Papers", "items": [*docs, "doc:999999", "doc:x"]})
+    assert made[0] == 200 and len(listed) == 2  # (what goes in, and the answer)
+    assert _json(ben, base + "/api/collections")[1]["albums"][0]["items"] == shown and len(shown) > 2 and len(listed) == 3
+    assert _json(walt, base + "/api/collections")[1]["albums"] == []
+    ben(base + "/api/visibility", "POST", {"items": shown[:1], "level": "family"})
+    assert _json(walt, base + "/api/collections")[1]["albums"][0]["items"] == shown[:1]
+
+
 def test_documents_are_admins_only_until_shared(docs_site):
     base, app, ids = docs_site
     ben, walt, flora = (_login(base, n) for n in ("ben", "walt", "flora"))

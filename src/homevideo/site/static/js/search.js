@@ -381,7 +381,39 @@ export const DEEP = new Map();
 // (GET /api/moments): {ids, words}, set by deep.js. Each of those words counts as found there.
 export const ALIKE = { ids: new Set(), words: new Set() };
 
-export function textMatch(s, term) {
+// The documents whose typed text holds this search (GET /api/moments, "written"): {items:
+// where, by id, words}, set by deep.js. Each of those words counts as found there.
+export const WRITTEN = { items: new Map(), words: new Set() };
+
+/** Whether the search finds this document only by what is written in it, not by its title,
+ * its notes or who is in it. (Shown under a heading of their own, library.js.) */
+export const onlyWritten = (s, text) => WRITTEN.items.has(s.id) && text.some(t => !told(s, t));
+
+// The photos that look like what was typed (GET /api/moments, "looks"), set by deep.js:
+// {ids: their place, the nearest first, words, typed: the occasions and activities that were
+// typed}. All of those count as found there: nobody says of a photo what goes on in it.
+export const LOOKS = { ids: new Map(), words: new Set(), typed: {} };
+const looksIt = (s, kind, want) => LOOKS.ids.has(s.id) && !!LOOKS.typed[kind] && [...want].every(v => LOOKS.typed[kind].has(v));
+
+/** What a picture would show, of what was typed: all but the names, the years and whatever
+ * else was understood as a filter; "" when nothing is left, or something is in quotes. */
+export function lookOf(typed, parts) {
+  if (parts.some(p => p.quoted) || !parts.some(p => SHOWN.has(p.kind))) return "";
+  let out = "", from = 0;
+  for (const p of parts.filter(p => !SHOWN.has(p.kind)).sort((a, b) => a.start - b.start)) {
+    if (p.start > from) out += `${typed.slice(from, p.start)} `;
+    from = Math.max(from, p.end);
+  }
+  const words = (out + typed.slice(from)).trim().split(/\s+/);
+  while (words.length && LINKS.has(words[0].toLowerCase())) words.shift();
+  while (words.length && LINKS.has(words[words.length - 1].toLowerCase())) words.pop();
+  return words.join(" ");
+}
+const SHOWN = new Set(["text", "occasions", "activities"]);
+const LINKS = new Set(["and", "with", "of", "in", "at", "on", "from", "for", "by", "the", "a", "an", "&", ","]);
+
+export const textMatch = (s, term) => told(s, term) || (LOOKS.words.has(term) && LOOKS.ids.has(s.id)) || (WRITTEN.words.has(term) && WRITTEN.items.has(s.id));
+function told(s, term) {
   if (ALIKE.words.has(term) && ALIKE.ids.has(s.id)) return true;
   const hay = haystack(s);
   if (hay.includes(term)) return true;
@@ -415,7 +447,7 @@ export function matches(s, filters, text, skip) {
   for (const [kind] of FACETS) {
     if (kind === skip) continue;
     const want = filters[kind];
-    if (!want || !want.size) continue;
+    if (!want || !want.size || looksIt(s, kind, want)) continue;
     // (An album is its exact name: "Christmas" and "Christmas's" are two albums,
     // and the forgiving spelling of a person's name would make them one.)
     if (kind === "albums") {

@@ -97,6 +97,10 @@ class Items:
             row["scan_of"] = item["scan_of"]
         return row | self.who_sees(item["key"])
 
+    def visible_documents(self) -> list[dict]:
+        """The documents this login may see, as they are kept (`item_row`: as it is sent them)."""
+        return [] if self.items is None else [i for i in self.listed_items() if self.family_item_visible(i)]
+
     def visible_items(self, name: str | None = None) -> list[dict]:
         """Documents (and later other kinds) this login may see, as rows (of
         ``name``, when given)."""
@@ -422,11 +426,18 @@ class Items:
             return self.recipe_for(rest)
         return False
 
+    def visible_keys(self, keys) -> list[str]:
+        """Those of these items that this login may see (`key_visible`, for many at once:
+        the documents are listed one time, not for each)."""
+        keys = [str(k) for k in keys]
+        docs = {f"doc:{i['id']}" for i in self.visible_documents()} if any(k.startswith("doc:") for k in keys) else ()
+        return [k for k in keys if (k in docs if k.startswith("doc:") else self.key_visible(k))]
+
     def album_out(self, album: dict, user: dict, names: dict | None = None) -> dict | None:
         """The album as this login is sent it: only the items it may see. None when
         there is nothing of it for this login (no item it may see, and not theirs
         to look after): not even its name is sent then."""
-        items = [k for k in album["items"] if self.key_visible(k)]
+        items = self.visible_keys(album["items"])
         mine = album["created_by"] == user["username"] or bool(user.get("is_admin"))
         if not items and not mine:
             return None
@@ -441,9 +452,7 @@ class Items:
         the keys of the items this login may see."""
         names = {u["username"]: u["display_name"] for u in self.store.users()}
         albums = [a for a in (self.album_out(x, user, names) for x in self.store.albums()) if a]
-        return {"favorites": [k for k in self.store.favorites(user["username"])
-                              if self.key_visible(k)],
-                "albums": albums}
+        return {"favorites": self.visible_keys(self.store.favorites(user["username"])), "albums": albums}
 
     def item_visible(self, item: str) -> bool:
         """A progress item (scene:<id>, or a movie/episode id) this login may see."""

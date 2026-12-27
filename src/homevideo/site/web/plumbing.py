@@ -44,6 +44,9 @@ class Plumbing:
         return addr
 
     def send_json(self, data, status: int = 200, cookie: str | list[str] | None = None):
+        followed = self.app.followed_rules()
+        if followed and isinstance(data, dict):  # what this change shared by itself, or took back
+            data = {**data, "rules": {**followed, **data.get("rules", {})}}
         body = json.dumps(data, separators=(",", ":")).encode()
         gz = "gzip" in (self.headers.get("Accept-Encoding") or "") and len(body) > 2048
         if gz:

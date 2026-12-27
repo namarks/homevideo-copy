@@ -3,6 +3,7 @@
 
 import { $, state } from "./core.js";
 import { load } from "./library.js";
+import { putRules } from "./photos.js";
 import { readHash } from "./address.js";
 import { moveOldSkips, updateHelpCount } from "./help.js";
 import { countProblems } from "./account.js";
@@ -33,6 +34,8 @@ export async function api(path, opts = {}) {
     const choices = data && Array.isArray(data.choices) && data.choices.length ? ` ${data.choices.join(", ")}` : "";
     throw new Error(((data && data.error) || res.statusText) + choices);
   }
+  // Who may see what changed with it: also a photo shared by itself once a face is confirmed.
+  if (data && data.rules && opts.method) putRules(data.rules);
   return data;
 }
 
