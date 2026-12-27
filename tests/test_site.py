@@ -344,6 +344,11 @@ def test_video_ranges_and_thumbs(server):
     assert call(server + "/media/video/13%3A1", headers={"Range": "bytes=5000-"})[0] == 416
     status, headers, body = call(server + "/media/video/13%3A1")
     assert status == 200 and len(body) == 1024 and headers["Accept-Ranges"] == "bytes"
+    # A download that was cut off carries on while the file is the same, and starts over when it isn't.
+    rest = {"Range": "bytes=1000-", "If-Range": headers["ETag"]}
+    assert call(server + "/media/video/13%3A1", headers=rest)[0] == 206
+    status, headers, body = call(server + "/media/video/13%3A1", headers={**rest, "If-Range": '"another"'})
+    assert status == 200 and len(body) == 1024 and "Content-Range" not in headers
     status, headers, body = call(server + "/media/thumb/13%3A1/1")
     assert status == 200 and headers["Content-Type"] == "image/jpeg"
     assert call(server + "/media/frame/13%3A1/1")[0] == 200
