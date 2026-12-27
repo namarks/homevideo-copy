@@ -14,7 +14,7 @@ import { closeSections } from "./nav.js";
 import { KIND_LABELS, coverAt, itemKind, photoShown, scenePeople } from "./search.js";
 import { fromTape, spread } from "./layout.js";
 import { ageOn, otherYearsOf, sameDayOf, tapeAround } from "./moments.js";
-import { collectHtml } from "./albums.js";
+import { collectIcons } from "./albums.js";
 import { renderHome, saveProgress } from "./home.js";
 import { tapeHasMore } from "./tape.js";
 import { cutWaits } from "./tapecut.js";
@@ -66,7 +66,27 @@ export function sceneSteps() {
   $("#scene-next").disabled = !next;
   $("#scene-prev").title = prev ? `${byDate ? "Earlier" : "Previous"}: ${prev.title} (${prev.date_label})` : byDate ? "This is the earliest" : "This is the first in the list";
   $("#scene-next").title = next ? `${byDate ? "Later" : "Next"}: ${next.title} (${next.date_label})` : byDate ? "This is the latest" : "This is the last in the list";
+  renderNextUp(i >= 0 ? order.slice(i + 1, i + 1 + NEXT_MOST) : []);
 }
+
+// What plays after this one, in the order it was opened from: the first starts by itself.
+const NEXT_MOST = 6;
+function renderNextUp(list) {
+  const s = state.byId.get(state.open), day = x => x.date_precision === "day" && !x.approximate ? String(x.date).slice(0, 10) : "";
+  $("#next-up").hidden = !list.length;
+  $("#nu-list").innerHTML = list.map(x => `<button type="button" class="nu" data-next="${esc(x.id)}">
+      <span class="thumb"><img loading="lazy" decoding="async" src="${thumbUrl(x)}" alt="" data-drop-broken><span class="dur">${fmtDur(x.duration)}</span></span>
+      <span class="nu-t"><b>${esc(x.title)}</b><small class="muted">${esc(s && day(s) && day(s) === day(x) ? "The same day" : x.date_label)}</small></span></button>`).join("");
+}
+setup.push(() => {
+  $("#nu-list").addEventListener("click", ev => {
+    const t = ev.target.closest("[data-next]");
+    if (!t) return;
+    openScene(t.dataset.next, false);
+    history.replaceState(histState(), "", hashFor(t.dataset.next));
+    $("#video").play().catch(() => { /* the player's own button is there */ });
+  });
+});
 
 /** The library's videos are new ones (``before``: by id, as they were): the one that is
  * open follows, unless something is being typed there. One this login may no longer
@@ -376,7 +396,7 @@ export function closeScene(push = true) {
 }
 
 /** Open the next (``dir`` 1) or previous video of the list it came from (see
- * playOrder); false at the end of the list, where Keep playing stops. */
+ * playOrder); false at the end of the list, where playing on stops. */
 export function step(dir, play = false) {
   const { list: order } = playOrder();
   const i = order.findIndex(x => x.id === state.open);
@@ -469,21 +489,22 @@ export function renderInfo() {
   $("#info").innerHTML = `
       <h2 id="scene-title">${esc(s.title)} ${edited}</h2>
       <div class="when-line">${esc(s.date_label)}${s.approximate && s.year ? ` <span class="pill">approximate</span>` : ""}<span id="ages">${agesIn(s)}</span></div>
-      <div class="actions">${collectHtml(`scene:${s.id}`)}${state.user.can_edit ? `<button id="edit" type="button" class="pillbtn">Edit</button>` : ""}${tapeHasMore(s) ? `<button type="button" class="pillbtn" data-tape>See the whole tape</button>` : ""}</div>
-      ${cutWaits(s) ? `<p class="muted small">Where this video starts or ends changes at the next daily update. The page of the whole tape says how.</p>` : ""}
-      ${state.facesOn ? `<div class="row people-row"><span class="lbl">People</span>${s.people.length ? "" : `<span class="muted">${state.nobody.has(s.id) ? `Nobody to name in this one${state.user.can_edit ? ` <button type="button" class="link" data-nobody-off>take that back</button>` : ""}` : `No names yet${state.user.can_edit ? ". Tap a face below or use Edit" : ""}`}</span>`}</div>${faceRowHtml(s, "scene")}`
-        : s.people.length ? `<div class="row"><span class="lbl">People</span>${s.people.map(p => tag("people", p)).join("")}</div>` : `<div class="row muted"><span class="lbl">People</span>No names yet${state.user.can_edit ? " — add them with Edit" : ""}</div>`}
-      ${s.occasions.length || s.activities.length ? `<div class="row"><span class="lbl">Tags</span>${s.occasions.map(o => tag("occasions", o)).join("")}${s.activities.map(a => tag("activities", a)).join("")}</div>` : ""}
-      ${placeRow(s)}
-      ${s.description ? `<p class="desc">${esc(s.description)}</p>` : ""}
-      ${s.setting ? `<p class="muted small">${esc(s.setting)}</p>` : ""}
-      <details class="more-details"${state.moreDetails ? " open" : ""}><summary>More details</summary>
+      <div class="vacts">${collectIcons(`scene:${s.id}`)}<button type="button" class="vact" data-link title="Whoever has a login here can open it"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg><span aria-live="polite">Share</span></button>
+        <button type="button" class="vact" id="scene-more" aria-expanded="${!!state.moreDetails}" aria-controls="more-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button></div>
+      <div class="more-panel" id="more-panel"${state.moreDetails ? "" : " hidden"}>
+        <div class="mp-do">${state.user.can_edit ? `<button id="edit" type="button" class="pillbtn big">Edit</button>` : ""}${state.user.can_edit && state.facesOn ? `<button type="button" class="pillbtn big" data-naming="1">Say who is in it</button>` : ""}${tapeHasMore(s) ? `<button type="button" class="pillbtn big" data-tape>See the whole tape</button>` : ""}<button type="button" class="pillbtn big" data-fine>Timeline, clips and speed</button></div>
         ${state.user.is_admin ? `<div class="row vis-row"><span class="lbl">Who can see this</span>${visControl([`scene:${s.id}`], s.visibility, true)}</div>` : ""}
+        ${s.setting ? `<p class="muted small">${esc(s.setting)}</p>` : ""}
         ${fromTape(s) ? `<p class="muted small">From tape ${esc(s.tape)}, video ${s.scene} on it${s.source.file ? `. In the original file ${esc(s.source.file)} it runs from ${esc(s.source.start)} to ${esc(s.source.end)}` : ""}.</p>` : ""}
-        <p><button id="history" type="button" class="link">Who changed what</button></p>
+        <p class="mp-links"><button id="history" type="button" class="link">Who changed what</button><button type="button" class="link" data-report>Report a problem</button></p>
         <div id="history-list"></div>
-        <p><button type="button" class="link" data-report>Something wrong with this video? Report a problem</button></p>
-      </details>`;
+      </div>
+      ${s.description ? `<p class="desc">${esc(s.description)}</p>` : ""}
+      ${cutWaits(s) ? `<p class="muted small">Where this video starts or ends changes at the next daily update. The page of the whole tape says how.</p>` : ""}
+      ${state.facesOn ? `${s.people.length ? "" : state.nobody.has(s.id) ? `<p class="muted">Nobody to name in this one.${state.user.can_edit ? ` <button type="button" class="link" data-nobody-off>Take that back</button>` : ""}</p>` : ""}${faceRowHtml(s, "scene")}`
+        : s.people.length ? `<div class="row">${s.people.map(p => tag("people", p)).join("")}</div>` : ""}
+      ${s.occasions.length || s.activities.length ? `<div class="row tags">${s.occasions.map(o => tag("occasions", o)).join("")}${s.activities.map(a => tag("activities", a)).join("")}</div>` : ""}
+      ${placeRow(s)}`;
   fillFaceRows();
 }
 
@@ -499,11 +520,34 @@ setup.push(() => {
       .catch(e => { t.disabled = false; t.textContent = e.message; });
   });
 
-  // "More details" stays open from one video to the next once someone opened it.
-  $("#info").addEventListener("toggle", ev => {
-    if (ev.target.classList.contains("more-details")) state.moreDetails = ev.target.open;
-  }, true);
+  // What is behind More stays open from one video to the next once someone opened it.
+  $("#info").addEventListener("click", ev => {
+    if (ev.target.closest("#scene-more")) {
+      state.moreDetails = !state.moreDetails;
+      $("#more-panel").hidden = !state.moreDetails;
+      $("#scene-more").setAttribute("aria-expanded", String(state.moreDetails));
+    } else if (ev.target.closest("[data-fine]")) {
+      $("#fine").open = true;
+      $("#fine").scrollIntoView({ block: "center" });
+    } else if (ev.target.closest("[data-link]")) sendLink(ev.target.closest("[data-link]").querySelector("span"));
+  });
 });
+
+// The video's address, to send to someone: with the phone's own way to share, else copied.
+// (It opens for whoever has a login here and may see it.)
+async function sendLink(word) {
+  const s = state.byId.get(state.open), url = `${location.origin}${location.pathname}#${new URLSearchParams({ scene: s.id })}`;
+  const phone = window.matchMedia("(hover: none)").matches;
+  try {
+    if (phone && navigator.share) { await navigator.share({ title: s.title, url }); return; }
+    await navigator.clipboard.writeText(url);
+    word.textContent = "Link copied";
+  } catch (e) {
+    if (e.name === "AbortError") return;  // (they closed the phone's own sheet)
+    word.textContent = "Not copied";
+  }
+  setTimeout(() => { word.textContent = "Share"; }, 2500);
+}
 
 function mapLink(s) {
   if (s.gps) return `https://maps.apple.com/?ll=${s.gps[0]},${s.gps[1]}&q=${enc(s.location || s.area || "Here")}`;
@@ -518,7 +562,7 @@ function placeRow(s) {
   if (!parts.length && !s.gps) return "";
   const link = mapLink(s);
   const how = s.gps ? "exact spot" : (s.edited.includes("location") ? "" : (s.area ? "approximate" : ""));
-  return `<div class="row"><span class="lbl">Place</span><span class="place">${parts.join(" ")}${how ? ` <span class="pill">${how}</span>` : ""}${link ? ` <a class="small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Map</a>` : ""}</span></div>`;
+  return `<div class="row"><span class="place">${parts.join(" ")}${how ? ` <span class="pill">${how}</span>` : ""}${link ? ` <a class="small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Map</a>` : ""}</span></div>`;
 }
 
 function renderEditor(s) {

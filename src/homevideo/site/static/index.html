@@ -159,7 +159,6 @@
     <button type="button" id="scene-close" class="icon" aria-label="Close">&times;</button>
     <span id="scene-pos"></span>
     <span class="grow"></span>
-    <label class="play-on" title="When a video ends, play the next one from the row or list you opened it from (by date when there is none)"><input type="checkbox" id="play-on"> Keep playing</label>
     <button type="button" id="scene-prev" class="pillbtn big">&lsaquo; Earlier</button>
     <button type="button" id="scene-next" class="pillbtn big">Later &rsaquo;</button>
   </div>
@@ -168,7 +167,7 @@
       <video id="video" controls playsinline preload="metadata"></video>
       <div class="strip" id="strip"></div>
       <div class="follow" id="follow" hidden></div>
-      <details class="fine" id="fine"><summary>Timeline, clips and speed</summary>
+      <details class="fine" id="fine"><summary>Hide the timeline</summary>
       <div class="scrub" id="scrub">
         <div class="clipnav">
           <button type="button" id="clip-prev" class="pillbtn" title="Previous clip ( [ )">&lsaquo; Clip</button>
@@ -188,6 +187,10 @@
     </div>
     <div class="info" id="info"></div>
     <div class="talk" id="talk"></div>
+    <aside class="next-up" id="next-up" aria-label="Next up" hidden>
+      <div class="nu-h"><h2>Next up</h2><label class="play-on" title="When this video ends, the next one starts"><input type="checkbox" id="play-on"> Starts by itself</label></div>
+      <div id="nu-list" class="nu-list"></div>
+    </aside>
     <div class="watch-next" id="around"></div>
   </div>
 </div>
