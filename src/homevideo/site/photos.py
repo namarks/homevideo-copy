@@ -329,6 +329,7 @@ class Photos:
                 path.unlink()
         for key in [k for k in list(self._made) if k[0] == media_id]:
             self._made.pop(key, None)
+        self.colours.forget(media_id)
 
     def refresh_faces(self, media_ids) -> None:
         """Read these photos' faces again into the catalog in use, right after a
