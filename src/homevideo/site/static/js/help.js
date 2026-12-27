@@ -155,11 +155,11 @@ function renderQuestion() {
         <div class="peek-bar" id="peek-bar" hidden></div>
         <div class="label-frames">${frames.map(i => `<button type="button" class="lf" data-label-seek="${s.frames[i][0]}" title="Jump to ${fmtDur(s.frames[i][0])}"><img loading="lazy" src="/media/frame/${enc(s.id)}/${i}" alt=""><small>${fmtDur(s.frames[i][0])}</small></button>`).join("")}</div>
         <h2 class="label-title">${esc(s.title)}</h2>
-        <p class="muted">Tape ${esc(s.tape)}, event ${s.scene}</p>` : ""}
-        ${also.length ? `<section class="around"><h3>More from the same occasion</h3><div class="nbs">${also.map(x => `
+        ` : ""}
+        ${also.length ? `<details class="label-about"${matchMedia("(max-width: 800px)").matches ? "" : " open"}><summary>More from the same occasion</summary><div class="nbs">${also.map(x => `
           <button type="button" class="nb" data-peek="${esc(x.id)}" data-where="same occasion" title="Watch it here">
             <img loading="lazy" src="${thumbUrl(x)}" alt=""><span><b>${esc(x.title)}</b>
-            <span class="muted">Tape ${esc(x.tape)}</span></span></button>`).join("")}</div></section>` : ""}
+            <span class="muted">Tape ${esc(x.tape)}</span></span></button>`).join("")}</div></details>` : ""}
       </div>
       <form class="info label-form question-form" id="question-form" data-q="${esc(q.id)}">
         <section class="need">

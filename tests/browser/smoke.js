@@ -1613,6 +1613,18 @@ async function desktop(browser) {
   await shown(page, '[data-mv="m5"]');
   // (One place in the menu; the tabs on its pages lead from Movies to TV shows and to Discs and requests.)
   check(await page.locator('#movies-tabs [data-watch="movies"].on').count() === 1, "the tabs do not say Movies is open");
+  // (On a phone all three are in reach, with the search under them.)
+  const roomy = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const cut = await page.evaluate(() => {
+    const find = document.querySelector("#movies-find").getBoundingClientRect(), box = document.querySelector("#movies-tabs").getBoundingClientRect();
+    return [...document.querySelectorAll("#movies-tabs button")].filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.left < box.left || r.right > box.right + 1 || (find.height && r.bottom > find.top + 1);
+    }).map(b => b.textContent.trim());
+  });
+  check(!cut.length, `on a phone these tabs are not in reach: ${cut}`);
+  await page.setViewportSize(roomy);
   await page.click('#movies-tabs [data-watch="shows"]');
   await shown(page, '.mv-card:has-text("Next: S1 E2")');
   await at(page, /(^#|&)view=tv$/, "TV shows is not in the address");
@@ -2050,7 +2062,19 @@ async function phone(browser) {
   await page.click("#help-more");
   await shown(page, "#labeler");
   check(await page.getAttribute("#tabbar [data-go=me-btn]", "aria-current") === "page", "Help label, under More, does not mark More");
+  await shown(page, "#label-body form h3");
+  const asked = await page.evaluate(() => [document.querySelector("#label-body form").getBoundingClientRect().top, document.querySelector("#tabbar").getBoundingClientRect().top]);
+  check(asked[0] < asked[1] - 60, `the question is below the screen: ${asked}`);
   await page.context().close();
+  step = "on a phone: the tree's hint is short, and goes away";
+  const own = await open(browser, "ben", devices["iPhone 14"]);
+  await own.click("#tabbar [data-go=me-btn]");
+  await own.click("#tree-more");
+  await shown(own, "#tree-canvas .tcard");
+  await own.waitForFunction(() => /pinch to zoom/.test(document.querySelector("#tree-msg").textContent));
+  check((await own.textContent("#tree-msg")).length < 80, "the tree's hint covers the tree");
+  await own.waitForFunction(() => !document.querySelector("#tree-msg").textContent);
+  await own.context().close();
 }
 
 // What belongs to someone (the demo gives Walt four photos: two private, one for Guest,
