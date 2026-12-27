@@ -79,7 +79,7 @@ class Photos:
         """When a photo is from: what the family said of it, else what it says itself."""
         said = self.store.photo_dates().get(photo["id"])
         if said is None:
-            return {"date": photo["taken_at"]}
+            return {"date": photo.get("taken_at")}
         return {"date": said[0]} | ({"approximate": True} if said[1] else {})
 
     def photo_brief(self, photo: dict) -> dict:
