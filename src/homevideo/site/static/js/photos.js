@@ -2,7 +2,7 @@
 // One of the page's files (browser modules, no build step): main.js loads them all.
 
 import { APART_KINDS, coverAt, itemKind, keyOf, mineOf, norm, photoShown, playsOf, scenePeople } from "./search.js";
-import { $, enc, esc, state } from "./core.js";
+import { $, enc, esc, state, typingIn } from "./core.js";
 import { api } from "./session.js";
 import { cropFace } from "./cast.js";
 import { fmtDur, refresh, renderGrid, shortName, thumbUrl, uniqueNames } from "./library.js";
@@ -336,13 +336,7 @@ function renderPhotoView() {
   setLive(p);
   endTag();
   words.edit = false;
-  // The picture, a line saying what it is and one saying when, where and who the
-  // first doesn't name; the rest (faces, albums, who can see it) is in Details.
-  $("#pv-cap").innerHTML = `${whoHtml(p)}<div class="pv-words" id="pv-words">${wordsHtml(p)}</div>
-      <p class="pv-meta" id="pv-meta">${metaHtml(p)}</p>`;
-  const day = pvDay.list, i = day.findIndex(x => photoKey(x) === photoKey(p));
-  $("#pv-top").innerHTML = `<span id="pv-pos">${day.length ? `${i + 1} of ${day.length} from this day` : `${v.index + 1} of ${v.list.length}`}</span>${favHtml(photoKey(p))}`;
-  pvSteps(v);
+  paintAbout(v, p);
   $("#pv-info").hidden = false;
   pvInfo.hi = null;
   renderPhotoInfo(p);
@@ -354,12 +348,50 @@ function renderPhotoView() {
   }).catch(() => {});
 }
 
+// What stands around the picture: a line saying what it is and one saying when, where
+// and who the first doesn't name (the rest, faces, albums and who can see it, is in
+// Details); where it stands in its day or list, and whether there is a next one.
+function paintAbout(v, p) {
+  $("#pv-cap").innerHTML = `${whoHtml(p)}<div class="pv-words" id="pv-words">${wordsHtml(p)}</div>
+      <p class="pv-meta" id="pv-meta">${metaHtml(p)}</p>`;
+  const day = pvDay.list, i = day.findIndex(x => photoKey(x) === photoKey(p));
+  $("#pv-top").innerHTML = `<span id="pv-pos">${day.length ? `${i + 1} of ${day.length} from this day` : `${v.index + 1} of ${v.list.length}`}</span>${favHtml(photoKey(p))}`;
+  pvSteps(v);
+}
+
 function metaHtml(p) {
   const who = notInTitle(p.people || [], p.caption || p.title).map(n => `<button type="button" class="link" data-pv-person="${esc(n)}">${esc(shortName(n))}</button>`);
   return [esc(photoDate(p)), esc(p.area || ""), who.length ? `with ${who.join(", ")}` : ""].filter(Boolean).join(" · ");
 }
 /** The picture that is open says again who sees it (its owner just changed that). */
 export function repaintPhoto() { if (ph.view) renderPhotoView(); }
+/** The library's rows are new ones (they were ``before``): the picture or document that
+ * is open follows, unless something is being typed there. One this login may no longer
+ * see closes. */
+export function followItems(before) {
+  const v = ph.view;
+  if (!v) return;
+  // (By key: a list from a person's page or the sharing review holds rows of another form.
+  // Those stay, but for the ones that are different now.)
+  const rows = list => new Map(list.map(x => [photoKey(x), x]));
+  const old = rows(before), now = rows(state.items), key = photoKey(v.list[v.index]);
+  const changed = k => old.has(k) && now.has(k) && JSON.stringify(old.get(k)) !== JSON.stringify(now.get(k));
+  const gone = k => old.has(k) && !now.has(k);
+  if (gone(key)) return closePhotoView();
+  // (Neither Next nor the strip of the day leads to one that is gone.)
+  const fewer = [...v.list, ...pvDay.list].some(x => gone(photoKey(x)));
+  v.index -= v.list.slice(0, v.index).filter(x => gone(photoKey(x))).length;
+  v.list = v.list.filter(x => !gone(photoKey(x))).map(x => (changed(photoKey(x)) ? now.get(photoKey(x)) : x));
+  if (!changed(key) && !fewer) return;
+  const p = v.list[v.index], media = x => JSON.stringify([x.clip, x.live, x.cover_ms]);
+  const typing = words.edit || typingIn("#photo-view");
+  if (!typing && (APART_KINDS.includes(p.kind) || changed(key) && media(old.get(key)) !== media(p))) return renderPhotoView();
+  // (A photo or a phone's video stays as it is, and plays on: only what is said around it changes.)
+  drawDay(p); pvSteps(v);
+  if (typing) return;
+  paintAbout(v, p);
+  if (changed(key)) renderPhotoInfo(p);
+}
 export function paintMeta(p) { if ($("#pv-meta")) $("#pv-meta").innerHTML = metaHtml(p); }
 
 // The strip under a photo: that day's others, as many as fit side by side, around

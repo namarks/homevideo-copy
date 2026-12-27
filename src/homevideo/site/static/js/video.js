@@ -1,12 +1,12 @@
 // video.js: the video page: timeline, clips, details and their editor, a clip in the wrong video.
 // One of the page's files (browser modules, no build step): main.js loads them all.
 
-import { $, enc, esc, histState, state } from "./core.js";
+import { $, enc, esc, histState, state, typingIn } from "./core.js";
 import { placeInput } from "./places.js";
 import { api } from "./session.js";
 import { faceRowHtml, fillFaceRows, renderFollow } from "./cast.js";
 import { fmtDur, playOrder, refresh, replaceScene, setPlayList, shortName, showOnly, thumbUrl } from "./library.js";
-import { hashFor, wantStill } from "./address.js";
+import { hashFor, saveHash, wantStill } from "./address.js";
 import { mark, tapePlace, tapePlaceHtml, updateHelpCount } from "./help.js";
 import { openPhotoView, visControl } from "./photos.js";
 import { loadPeople, pp } from "./people.js";
@@ -48,8 +48,15 @@ export function openScene(id, push = true) {
     });
   }
   renderInfo();
+  sceneSteps();
+}
+
+/** Where the open video stands in the list it plays through, and what comes before and
+ * after it (also after a refresh: library.js redraw). */
+export function sceneSteps() {
+  if (!state.open) return;
   const { list: order, label, byDate } = playOrder();
-  const i = order.findIndex(x => x.id === id);
+  const i = order.findIndex(x => x.id === state.open);
   $("#scene-pos").textContent = i >= 0 ? `${byDate ? "Event" : "Video"} ${i + 1} of ${order.length} ${label}` : "";
   const prev = i >= 0 ? order[i - 1] : null, next = i >= 0 ? order[i + 1] : null;
   // By date the buttons say Earlier/Later; through a row or list, Previous/Next.
@@ -59,6 +66,22 @@ export function openScene(id, push = true) {
   $("#scene-next").disabled = !next;
   $("#scene-prev").title = prev ? `${byDate ? "Earlier" : "Previous"}: ${prev.title} (${prev.date_label})` : byDate ? "This is the earliest" : "This is the first in the list";
   $("#scene-next").title = next ? `${byDate ? "Later" : "Next"}: ${next.title} (${next.date_label})` : byDate ? "This is the latest" : "This is the last in the list";
+}
+
+/** The library's videos are new ones (``before``: by id, as they were): the one that is
+ * open follows, unless something is being typed there. One this login may no longer
+ * see closes. */
+export function followScene(before) {
+  if (!state.open) return;
+  const was = before.get(state.open), is = state.byId.get(state.open);
+  if (!is) { closeScene(false); saveHash(); return; }
+  renderAround(is);
+  // (Its clips can be others since: a video that starts or ends elsewhere, a clip that moved.)
+  const clips = s => JSON.stringify([s.duration, s.clip_offsets, s.clip_durations, s.clip_clock, s.frames]);
+  if (clips(is) !== clips(was)) { buildTimeline(is); updatePlayhead($("#video").currentTime || 0); } else tl.scene = is;
+  // (Drawn again also when its own row is the same: who has nobody to name, and which clips
+  // are about to move, is said beside the rows.)
+  if (!state.editing && !typingIn("#scene")) renderInfo();
 }
 
 // ---- scrubbing: timeline, clip navigation, filmstrip ----

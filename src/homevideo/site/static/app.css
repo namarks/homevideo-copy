@@ -317,6 +317,10 @@ body.at-home main.results { display: none !important; }
 .more-details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .more-details p { margin: 8px 0 0; }
 .empty { color: var(--muted); padding: 40px 0; }
+/* Until the library is here: a line that says so, not an empty page with its controls. */
+.opening { color: var(--muted); padding: 40px 28px; animation: opening .3s .4s both; }
+@keyframes opening { from { opacity: 0; } }
+.starting .results { display: none; }
 
 /* scene page */
 .scene { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; }

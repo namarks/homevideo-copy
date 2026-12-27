@@ -8,10 +8,11 @@ One part of the request handler (homevideo.site.web): ``self`` is the handler,
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import time
 from http.cookies import SimpleCookie
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from .common import (COOKIE, NAME_REFUSED, OLD_COOKIES, NO_PERSON, SLOW, name_fault, names_by_id,
                      typed_names)
@@ -43,17 +44,42 @@ class Plumbing:
             return forwarded.split(",")[-1].strip()
         return addr
 
-    def send_json(self, data, status: int = 200, cookie: str | list[str] | None = None):
+    def send_kept(self, data: dict, user: dict):
+        """Answer with one of the big lists the page starts with, which the browser may
+        keep to draw from at once the next time (static/js/session.js, ``kept``): only
+        when the page asks for it by the login it is for (``?as=<login>``), so that no
+        login is ever shown what another one was sent. The browser asks again each
+        time all the same, and is told "still the same" (304) when it is."""
+        asked = parse_qs(urlsplit(self.path).query).get("as", [""])[0]
+        keep = asked == user["username"] and not data.get("warming")
+        if keep:  # (the time of the answer is no part of what it says)
+            data = {k: v for k, v in data.items() if k != "generated_at"}
+        self.send_json(data, keep=keep)
+
+    def send_json(self, data, status: int = 200, cookie: str | list[str] | None = None,
+                  keep: bool = False, headers: dict[str, str] | None = None):
         followed = self.app.followed_rules()
         if followed and isinstance(data, dict):  # what this change shared by itself, or took back
             data = {**data, "rules": {**followed, **data.get("rules", {})}}
         body = json.dumps(data, separators=(",", ":")).encode()
+        etag = f'W/"{hashlib.sha256(body).hexdigest()[:32]}"' if keep else None
+        if etag and etag in (self.headers.get("If-None-Match") or ""):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "private, no-cache")
+            self.end_headers()
+            return
         gz = "gzip" in (self.headers.get("Accept-Encoding") or "") and len(body) > 2048
         if gz:
             body = gzip.compress(body, 5)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        # (no-cache: kept, but asked about each time.)
+        self.send_header("Cache-Control", "private, no-cache" if etag else "no-store")
+        if etag:
+            self.send_header("ETag", etag)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         if gz:
             self.send_header("Content-Encoding", "gzip")
         for one in [cookie] if isinstance(cookie, str) else cookie or []:

@@ -6,14 +6,15 @@ import {
   itemKind, itemRow, lookOf, matches, naturalKey, nearly, onlyWritten, parseQuery, photoShown, sceneValues, setSharing, shortNamesOf, typeOf, widerOf
 } from "./search.js";
 import { $, enc, esc, state } from "./core.js";
-import { api } from "./session.js";
+import { api, fresh, kept } from "./session.js";
 import { faceCache } from "./cast.js";
+import { pp } from "./people.js";
 import { saveHash, showItem, syncAddress, wantStill } from "./address.js";
 import { setMarks } from "./help.js";
-import { recipeUrl, visBadge } from "./photos.js";
+import { followItems, recipeUrl, visBadge } from "./photos.js";
 import { deep, deepHit, deepLine, deepLookup, momentsChanged, momentsLookup } from "./deep.js";
-import { renderAround } from "./video.js";
-import { favMark, onlyAlbum, renderAlbumHead, renderAlbumNav, stackShown, stacks } from "./albums.js";
+import { followScene, renderAround, sceneSteps } from "./video.js";
+import { favMark, onlyAlbum, renderAlbumHead, renderAlbumNav, setCollections, stackShown, stacks } from "./albums.js";
 import { folded, laterThan, muchOf, secondScans } from "./stacks.js";
 import { notesOf } from "./reading.js";
 import { applyHome } from "./home.js";
@@ -33,8 +34,38 @@ export default function init() { for (const run of setup) run(); }
 
 // ---- data ----
 
-export async function load() {
-  const data = await api("/api/library");
+/** Draw from what the browser kept of an earlier visit (session.js): whether it had
+ * the library. What it kept can be of an older page: anything wrong with it, and the
+ * page waits for the server as on a first visit. */
+export async function loadKept() {
+  const [library, items, albums, people] = await Promise.all(
+    ["/api/library", "/api/items", "/api/collections", "/api/people"].map(kept));
+  if (!library || !albums || ((library.photos || library.items) && !items)) return false;
+  try {
+    setCollections(albums);
+    state.items = items ? items.items.map(itemRow) : [];
+    setLibrary(library);
+    if (people) { pp.list = people; pp.old = true; }
+    return true;
+  } catch (e) {
+    state.items = []; state.scenes = []; pp.list = null;
+    return false;
+  }
+}
+
+/** The library as the server has it now. ``had``: it is shown already, as the browser
+ * kept it. Whether there was anything new. */
+export async function load(had = false) {
+  const data = await fresh("/api/library", !had), before = state.byId, items = state.items;
+  if (data) setLibrary(data);
+  if (data && had) followScene(before);
+  // Photos and documents join the same grid, for logins that may see them.
+  if (state.photosOn || state.papersOn) loadItems(had); else followItems(items);
+  libraryAt = Date.now();
+  return !!data;
+}
+
+function setLibrary(data) {
   state.aliases = data.aliases || {};
   state.names = data.names || [];
   state.facesOn = !!data.faces;
@@ -59,31 +90,44 @@ export async function load() {
   const qopt = $("#label-focus option[value=questions]");
   if (state.questionsOn && !qopt) $("#label-focus").insertAdjacentHTML("afterbegin", '<option value="questions">Family questions</option>');
   else if (!state.questionsOn && qopt) qopt.remove();
-  if (!state.photosOn && !data.items) state.items = [];  // none any more (or another login)
+  state.papersOn = !!data.items;
+  if (!state.photosOn && !state.papersOn) state.items = [];  // none any more (or another login)
   setScenes(data.scenes);
-  // Photos and documents join the same grid, for logins that may see them.
-  if (state.photosOn || data.items) loadItems();
-  libraryAt = Date.now();
+}
+
+/** Draw again after a refresh in the background: as much of the grid as was there, and
+ * no jump away from what is being looked at. */
+export function redraw(persist = false) {
+  const { shown } = state, y = window.scrollY;
+  refresh(persist);
+  sceneSteps();
+  if (state.home || !y) return;
+  drawTo(shown);
+  window.scrollTo(0, y);
 }
 
 let itemsAt = 0, libraryAt = 0;
+/** ``quiet``: there are some already (the browser kept them, or this is a look for
+ * news back on the tab): drawn again only when something is new, where one was. */
 export async function loadItems(quiet = false) {
   let rows;
   try {
-    const r = await api("/api/items");
+    const r = await fresh("/api/items", !quiet);
     itemsAt = Date.now();
-    if (r.warming) setTimeout(loadItems, 4000);  // photos still being gathered: ask again
-    rows = (r.items || []).map(itemRow);
-    state.itemsSettled = !r.warming;
+    if (r && r.warming) {  // photos still being gathered: ask again
+      setTimeout(() => loadItems(quiet), 4000);
+      if (quiet && state.items.length) return;  // (what is shown has them)
+    }
+    state.itemsSettled = !(r && r.warming);
+    rows = r && (r.items || []).map(itemRow);
   } catch (e) { if (!quiet) state.items = []; return; }
-  // A quiet check (back on the tab) redraws only when something was added or
-  // taken away, so the grid doesn't jump back to the top for nothing.
-  const keys = list => list.map(x => x.key).sort().join("|");
-  if (quiet && keys(rows) === keys(state.items)) return;
-  state.items = rows;
-  setScenes(state.scenes);
-  momentsChanged();  // (while photos were still being gathered, none was found)
-  refresh(false);
+  if (rows) {
+    const before = state.items;
+    state.items = rows;
+    setScenes(state.scenes);
+    momentsChanged();  // (while photos were still being gathered, none was found)
+    if (quiet) { redraw(); followItems(before); } else refresh(false);
+  }
   renderAround();  // (a video opened before they arrived: the rest of its day)
   // The address named one before they arrived. (Not among them, and no more on
   // their way: showItem stops asking, and the address stops naming it.)
@@ -292,7 +336,9 @@ export function refresh(persist = true) {
   state.results = state.sections.flatMap(x => x.items);
   $("#sort option[value=tape]").disabled = sortMode() !== "tape" && !state.results.some(s => s.tape);
   state.shown = GRID_STEP;
-  renderChips(); renderFacets(f, text); renderGrid();
+  renderChips();
+  if (!state.home) renderFacets(f, text);  // (Home stands in place of them: leaving it draws them)
+  renderGrid();
   renderAlbumNav(); renderAlbumHead();
   renderMine();
   applyHome();
@@ -652,10 +698,11 @@ const gr = { groups: [], g: 0, b: 0, i: 0, drawn: 0, io: null };  // (next: grou
 
 export function renderGrid() {
   const all = state.results, { f, text } = activeFilters();
-  $("#count").textContent = countText(all, f, text);
+  $("#count").textContent = state.home ? "" : countText(all, f, text);
   if (gr.io) gr.io.disconnect();
   state.inside = new Set();
   gr.groups = []; gr.g = gr.b = gr.i = gr.drawn = 0;
+  if (state.home) { $("#grid").innerHTML = ""; renderJumps(); return; }
   if (!all.length) {
     const words = state.parsed.filter(p => p.kind === "text").map(p => p.label);
     const album = onlyAlbum(), only = state.picked.mine.size && FACETS.every(([k]) => k === "mine" || !f[k].size) && !text.length;

@@ -46,13 +46,15 @@ function fileOf(d, f) {
 /** Draw the document ``d``, the ``v.index``-th of the list being looked through. */
 export function renderDocument(v, d) {
   const again = rd.doc && rd.doc.id === d.id;  // (edited, or somebody else sees it now)
+  const files = x => JSON.stringify(x.files || []), same = again && files(rd.doc) === files(d);
   rd.doc = d;
   document.body.classList.add("in-doc");
-  if (again && rd.read) return draw();
-  rd.read = null;
+  if (same && rd.read) return draw();
+  // (A file added to it meanwhile: what is there stays until the rest is read.)
+  if (!again) rd.read = null;
   if ($("#doc-page").contains(document.activeElement)) $("#photo-view").focus();  // (its button is about to go)
   draw();
-  $("#photo-view").scrollTop = 0;
+  if (!again) $("#photo-view").scrollTop = 0;
   Promise.all((d.files || []).map(f => fileOf(d, f))).then(files => {
     if (rd.doc !== d || !docOpen()) return;
     rd.read = readingOf(d, files);

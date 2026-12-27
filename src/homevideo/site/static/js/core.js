@@ -8,6 +8,9 @@ export const $ = sel => document.querySelector(sel);
 export const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g,
   c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const enc = encodeURIComponent;
+/** Whether someone is writing there: in a text field now, or one has what is not sent yet. */
+export const typingIn = sel => [...document.querySelectorAll(`${sel} input:not([type=checkbox], [type=radio], [type=range]), ${sel} textarea`)]
+  .some(el => el === document.activeElement || el.value !== el.defaultValue);
 /** What a history entry keeps besides its address: the play list of the video
  * open there, so Back and Forward bring back the list it was opened from; and, for
  * a phone's open filters, the address under them (filters.js). */

@@ -225,7 +225,7 @@ setup.push(() => {
     const sid = row.dataset.faceRow;
     if (t.dataset.nowFace) {
       // (Who to offer, and their pictures, come with the People list.)
-      if (!pp.list) (pp.listing || loadPeople(true)).then(() => { if (nt.sid === sid && nt.ask) repaint(); }).catch(() => {});
+      if (!pp.list || pp.old) (pp.listing || loadPeople(true)).then(() => { if (nt.sid === sid && nt.ask) repaint(); }).catch(() => {});
       const again = nt.sid === sid && nt.ask && nt.ask.face.id === t._now.face.id;
       Object.assign(nt, { sid, ask: again ? null : t._now, done: null, typed: "" });
       repaint();
