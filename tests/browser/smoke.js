@@ -2055,9 +2055,9 @@ async function phone(browser) {
   check(fits2, "the map does not fit above the tab bar");
   await page.click('.viewsw [data-libview="grid"]');
   step = "on a phone: one Filters button, and a sheet with everything to choose from";
-  // Nothing but the search and one line of buttons over the pictures.
+  // Nothing but the search, the kinds and one line of buttons over the pictures.
   const above = await page.evaluate(() => document.querySelector("#grid").getBoundingClientRect().top - document.querySelector("#top").getBoundingClientRect().bottom);
-  check(above < 80, `${above} px of controls between the search and the pictures`);
+  check(above < 130, `${above} px of controls between the search and the pictures`);
   await page.click("#filters-toggle");
   await at(page, /filters=1/, "the open filters are not in the address");
   await page.click('#kinds [data-kind-tab="Videos"]');
