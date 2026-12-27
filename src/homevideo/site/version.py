@@ -13,7 +13,7 @@ from pathlib import Path
 
 # (The page itself counts: a deploy that only changes index.html must reach open tabs too.)
 # (Leaflet, the map's code, is loaded only when a map is opened, by the same version.)
-PAGE_FILES = ("index.html", "app.css", "leaflet.js", "leaflet.css", "hls.js")
+PAGE_FILES = ("index.html", "app.css", "leaflet.js", "leaflet.css", "hls.js", "welcome.svg")
 SCRIPTS = "js"  # the page's scripts: every .js file in this folder of ``static``
 _static_cache: dict[tuple, str] = {}
 

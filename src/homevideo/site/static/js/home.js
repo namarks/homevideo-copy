@@ -9,6 +9,7 @@ import { openScene } from "./video.js";
 import { syncAddress } from "./address.js";
 import { labelQueue, labelVideo } from "./help.js";
 import { cropAttr, initial, lazyCrops, openPeople, pp, renewPeople } from "./people.js";
+import { closestTo, tr } from "./tree.js";
 import { openPhotoView } from "./photos.js";
 import { SECTIONS, closeFacet, openSection, placeOf } from "./nav.js";
 import { albumRows, showAlbum } from "./albums.js";
@@ -150,9 +151,12 @@ export function renderHome() {
   const cont = homeContinue();
   homeRows.continue = cont.map(c => c.s);
 
-  // Family faces: the people in the most videos and photos
+  // Family faces: the closest, then the people in the most videos and photos
   const L = pp.list;
-  const faces = L ? L.named.filter(p => p.cover || p.videos || p.photos).slice(0, 30) : null;
+  // (Their own family first, once the site knows who they are.)
+  const near = new Map((L && tr.data ? closestTo(L.named) : []).map((p, i) => [p, i + 1]));
+  const faces = L ? L.named.filter(p => p.cover || p.videos || p.photos)
+    .sort((a, b) => (near.get(a) || 1e6) - (near.get(b) || 1e6)).slice(0, 30) : null;
   const facesHtml = faces && faces.length ? stepped(`<div class="hfaces">${faces.map(p =>
       `<button type="button" class="hface" data-home-person="${esc(p.name)}"><span class="pimg"${cropAttr(p.cover)}>${p.cover ? "" : `<b>${initial(p.name)}</b>`}</span><span>${esc(shortName(p.name))}</span></button>`).join("")}</div>`, " hwrap-faces")
     : faces ? "" : `<p class="muted small">Loading faces…</p>`;

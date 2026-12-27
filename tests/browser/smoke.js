@@ -2649,6 +2649,50 @@ async function videoPage(browser) {
   await page.context().close();
 }
 
+// Someone new: their welcome link, a password they can see as they type, and who they are.
+async function firstVisit(browser) {
+  step = "a first visit: choosing a password, saying who you are, and a Home that begins with your own family";
+  const admin = await open(browser, "ben");
+  const link = await admin.evaluate(async () => {
+    const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" }, body: JSON.stringify(body) }).then(r => r.json());
+    await post("/api/admin/users", { username: "auntie", display_name: "Auntie", can_edit: true });
+    return (await post("/api/admin/users/auntie/invite", {})).link;
+  });
+  await admin.context().close();
+  const context = await browser.newContext(devices["iPhone 14"]), page = await context.newPage();
+  page.setDefaultTimeout(WAIT);
+  page.on("pageerror", e => errors.push(`auntie: ${e}`));
+  await page.goto(base + "/" + new URL(link).hash);
+  await shown(page, '#welcome-title:has-text("Welcome, Auntie!")');
+  check(await page.evaluate(() => document.querySelector("#welcome .door-pic").naturalWidth > 0), "the picture at the door is not there");
+  await page.fill("#welcome-form input[name=password]", "a-long-password");
+  await page.check("#welcome-show");
+  check(await page.getAttribute("#welcome-form input[name=password]", "type") === "text", "Show password does not show it");
+  await page.click("#welcome-form button[type=submit]");
+  await shown(page, "#whoami [data-who-am]");
+  await page.fill("#whoami-q", "nell");
+  await page.click('#whoami [data-who-am]:has-text("Nell Example")');
+  await gone(page, "#whoami");
+  await page.waitForFunction(() => [...document.querySelectorAll("#homepage .hface")].slice(0, 3).some(b => /Edna|Sam/.test(b.dataset.homePerson)))
+    .catch(() => check(false, "Home does not begin with their own family"));
+  await page.click("#tabbar [data-go=people-open]");
+  await shown(page, '#people-body .pcard:has-text("Sam Example"):has-text("Your brother or sister")');
+  await page.goto(base + "/");
+  await shown(page, "#homepage .hface");
+  await page.waitForLoadState("networkidle");
+  check(!await page.locator("#whoami").isVisible(), "who they are is asked again");
+  // Said otherwise from the account sheet; Back leaves the question.
+  await page.click("#tabbar [data-go=me-btn]");
+  await page.click("#account-open");
+  await shown(page, '#account-who-is:has-text("you are Nell Example")');
+  await page.click("#account-who-change");
+  await shown(page, "#whoami [data-who-am]");
+  await at(page, /view=who-am-i/, "Which one is you has no address");
+  await page.goBack();
+  await gone(page, "#whoami");
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch(process.env.SITE_BROWSER_PATH
     ? { executablePath: process.env.SITE_BROWSER_PATH } : {});
@@ -2659,6 +2703,7 @@ async function videoPage(browser) {
     await videoPage(browser);
     await ownThings(browser);
     await addThings(browser);
+    await firstVisit(browser);
     step = "no errors on any page";
     check(!errors.length, errors.join("\n"));
     console.log("smoke test passed");

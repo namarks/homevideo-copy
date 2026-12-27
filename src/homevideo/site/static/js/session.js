@@ -14,6 +14,7 @@ import { showExtrasEntry } from "./extras.js";
 import { showMoviesEntry } from "./movies.js";
 import { showUploadsEntry } from "./uploads.js";
 import { showDiscsEntry } from "./discs.js";
+import { meetFamily } from "./whoami.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -127,7 +128,8 @@ setup.push(() => {
 
 // ---- start ----
 
-export async function start() {
+/** ``first``: they have just come in by their welcome link. */
+export async function start(first = false) {
   shownTo = state.user.username;
   $("#login").hidden = true; $("#welcome").hidden = true; $("#app").hidden = false;
   $("#me-name").textContent = state.user.display_name;
@@ -167,6 +169,7 @@ export async function start() {
     // say, and was let go: once more, unless they have gone on from there.)
     if (library && location.hash !== address && taps === inputs && !back) { history.replaceState(step, "", address || location.pathname); readHash(); }
   }
+  meetFamily(first);
   updateHelpCount();
   moveOldSkips();
   loadProgress();

@@ -53,7 +53,8 @@ SLOW = 1.5  # seconds: requests slower than this are logged
 def me(user: dict) -> dict:
     """What the app is told about the signed-in login."""
     return {"username": user["username"], "display_name": user["display_name"],
-            "can_edit": bool(user["can_edit"]), "is_admin": bool(user.get("is_admin"))}
+            "can_edit": bool(user["can_edit"]), "is_admin": bool(user.get("is_admin")),
+            "asked_who": user.get("person_id") is not None}
 
 
 NAME_FIELDS = ("name", "new", "other", "with", "person")

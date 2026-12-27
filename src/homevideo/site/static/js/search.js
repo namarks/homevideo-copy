@@ -777,7 +777,7 @@ export function sigOf(p) {
   // (And one album, or stack of documents: Back goes from it to where it was picked.)
   const base = p.has("map") ? "map" : p.has("mine") ? "mine" : p.getAll("albums").length === 1 ? "album:" + p.get("albums")
     : p.has("lib") || p.get("q") || FACETS.some(([k]) => p.has(k)) ? "library" : "home";
-  const place = MANAGE_TABS.includes(p.get("view")) ? "manage" : p.get("view") === "changes" ? "changes" : p.get("view") === "extras" ? "extras" : p.get("view") === "help" ? "help" : ["add", "deleted", "who-sees"].includes(p.get("view")) ? p.get("view") : p.has("tree") ? "tree" : p.has("tape") ? "tape:" + p.get("tape")
+  const place = MANAGE_TABS.includes(p.get("view")) ? "manage" : p.get("view") === "changes" ? "changes" : p.get("view") === "extras" ? "extras" : p.get("view") === "help" ? "help" : ["add", "deleted", "who-sees", "who-am-i"].includes(p.get("view")) ? p.get("view") : p.has("tree") ? "tree" : p.has("tape") ? "tape:" + p.get("tape")
     : p.has("person") ? "person:" + p.get("person") : p.has("group") ? "group:" + p.get("group")
     : p.get("view") === "loose" ? "loose" : ["people", "faces"].includes(p.get("view")) ? p.get("view")
     // (A movie's page, and something playing on it: Back closes the player first.)

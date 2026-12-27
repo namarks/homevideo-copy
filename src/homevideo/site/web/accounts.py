@@ -79,6 +79,19 @@ class Accounts:
             return self.error(400, str(exc))
         return self.signed_in(user["username"])  # other devices are signed out
 
+    def say_who(self, user: dict):
+        """Who the login asking is on the family tree: someone in it, as this login
+        sees it, or nobody (``i_am`` null: asked, and passed over)."""
+        data = self.read_json()
+        if data is None:
+            return
+        person = data.get("i_am")
+        if person is not None and not any(p["id"] == person and p["kind"] != "pet"
+                                          for p in self.app.family_tree()["people"]):
+            return self.error(404, "no such person on the family tree")
+        self.app.store.say_person(user["username"], person)
+        return self.send_json({"user": me(self.app.store.session_user(self.token()))})
+
     # ---- admin ----
 
     def admin(self, method: str, rest: list[str], user: dict):

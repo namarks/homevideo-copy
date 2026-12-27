@@ -515,6 +515,9 @@ USER_COLUMNS = {
     # Movies and TV shows, in the apps and on the website; NULL until an admin says
     # (then serve --media-logins decides: Items.can_watch_media).
     "can_watch": "INTEGER",
+    # Who this login is on the family tree (faces.db person id), as they said it
+    # themselves; 0: asked, and passed over; NULL: never asked.
+    "person_id": "INTEGER",
 }
 INVITE_DAYS = 14
 
@@ -617,6 +620,12 @@ class Store:
                        " is_admin, created_at) VALUES (?, ?, '', ?, ?, ?)",
                        (username, display_name, int(can_edit), int(is_admin), time.time()))
         return username
+
+    def say_person(self, username: str, person_id: int | None) -> None:
+        """Who a login is on the family tree (None: they would rather not say)."""
+        with self._db() as db:
+            db.execute("UPDATE users SET person_id = ? WHERE username = ?",
+                       (person_id or 0, username))
 
     def update_user(self, username: str, **fields) -> None:
         """Change display_name, can_edit, is_admin, can_watch or disabled. Disabling signs out."""
@@ -748,7 +757,7 @@ class Store:
             return None
         now = time.time()
         row = self._db().execute(
-            "SELECT u.username, u.display_name, u.can_edit, u.is_admin, u.can_watch, s.expires_at"
+            "SELECT u.username, u.display_name, u.can_edit, u.is_admin, u.can_watch, u.person_id, s.expires_at"
             " FROM sessions s"
             " JOIN users u ON u.username = s.username"
             " WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0",
