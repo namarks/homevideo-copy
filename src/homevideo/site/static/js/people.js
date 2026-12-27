@@ -256,7 +256,8 @@ export function renderPeople() {
       ${!items.length ? none : q ? grid({ people: found }, pp.limit) + more(found.length - pp.limit)
         : groups.map(g => `<section class="pgroup" data-group="${esc(g.key)}">${groups.length > 1 ? `<h2>${esc(g.title)}</h2>` : ""}${grid(g, g.key === "other" ? pp.limit : Infinity)}${
           g.key === "other" ? more(g.people.length - pp.limit) : ""}</section>`).join("")}
-      ${edit && !q && clear.length ? `<button type="button" class="pillbtn big pnoname" data-p-tab="unknown">Some faces have no name yet. Do you know them?</button>` : ""}`;
+      ${edit && !q && (L.unknown.length || L.loose || asideList.length) ? `<button type="button" class="pillbtn big pnoname" data-p-tab="unknown">${
+        clear.length ? "Some faces have no name yet. Do you know them?" : "Faces with no name yet"}</button>` : ""}`;
   } else {
     const shown = items.slice(0, pp.limit);
     html = `<div class="people-tools"><div class="ptabs" role="tablist">${tabs.map(([k, label, n]) =>
@@ -954,7 +955,7 @@ setup.push(() => {
     const t = ev.target.closest("button");
     if (!t) return;
     const d = pp.data, ds = t.dataset;
-    if (ds.pTab) { pp.tab = ds.pTab; pp.limit = 120; pp.q = ""; $("#people-body").scrollTop = 0; renderPeople(); return; }
+    if (ds.pTab) { pp.tab = ds.pTab; pp.limit = 120; pp.q = ""; $("#people-body").scrollTop = 0; renderPeople(); syncAddress(); return; }
     if (ds.pTreeAll !== undefined) { openTree(); return; }
     if (ds.pMore !== undefined) { pp.limit += 240; renderPeople(); return; }
     if (ds.pSmall !== undefined) { pp.showSmall = !pp.showSmall; renderPeople(); return; }

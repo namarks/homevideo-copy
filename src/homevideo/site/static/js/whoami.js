@@ -7,7 +7,7 @@ import { closeSheet } from "./account.js";
 import { bornMark, cropAttr, initial, lazyCrops } from "./people.js";
 import { tr, treeForPeople } from "./tree.js";
 import { renderHome } from "./home.js";
-import { inputs } from "./address.js";
+import { inputs, syncAddress } from "./address.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -39,6 +39,13 @@ function ask() {
   $("#whoami-q").hidden = living().length <= FIRST;
   $("#whoami").hidden = false;
   render();
+  syncAddress();  // (a place like any other: Back leaves it)
+}
+
+/** The question, from its address or the account sheet. */
+export async function askWho() {
+  if (!tr.data) await treeForPeople();
+  if (living().length) ask();
 }
 
 /** Home begins with the family of whoever is signed in; ``first``: they have just come in
@@ -57,6 +64,7 @@ async function say(id) {
   try { state.user = (await api("/api/me", { method: "POST", body: { i_am: id } })).user; }
   catch (e) { $("#whoami-msg").textContent = e.message; return; }
   $("#whoami").hidden = true;
+  syncAddress();
   if (id == null) return;
   await treeForPeople();
   if (state.home) renderHome();
@@ -78,5 +86,5 @@ setup.push(() => {
     const t = ev.target.closest("[data-who-am]");
     if (t) say(+t.dataset.whoAm);
   });
-  $("#account-who-change").addEventListener("click", () => { closeSheet("#account"); ask(); });
+  $("#account-who-change").addEventListener("click", () => { closeSheet("#account"); askWho(); });
 });

@@ -6,6 +6,7 @@ import { coverAt, itemKind, photoShown } from "./search.js";
 import { refresh, shortName, thumbUrl } from "./library.js";
 import { bornMark, cropAttr, initial, lazyCrops, pp } from "./people.js";
 import { inColour } from "./motion.js";
+import { secondScans } from "./stacks.js";
 import { ideasFor, ideasOf, usualIdeas } from "./ideas.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
@@ -20,7 +21,8 @@ function allIdeas() {
   const people = pp.list ? pp.list.named : null;
   const out = [...state.hideCls].sort().join();
   if (known.byId !== state.byId || known.items !== state.items || known.people !== people || known.out !== out) {
-    const list = state.scenes.filter(s => !s.blank).concat(state.items.filter(x => photoShown(x, state.hideCls)));
+    const again = secondScans(state.items);  // (another scan of the same page is in no list)
+    const list = state.scenes.filter(s => !s.blank).concat(state.items.filter(x => !again.has(x.id) && photoShown(x, state.hideCls)));
     // (What someone is called at home finds them too: "Pop".)
     const called = name => Object.entries(state.vocab.aliases || {}).filter(([, n]) => n === name).map(([a]) => a);
     const who = people ? people.map(p => ({ name: p.name, n: (p.videos || 0) + (p.photos || 0), more: called(p.name), cover: p.cover, born: bornMark(p) }))
