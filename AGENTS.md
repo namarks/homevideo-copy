@@ -383,7 +383,9 @@ file came another way. `seen.db` says what came already by iCloud's own number, 
 here doesn't come back. Files the site can't show go to "Other files" in their folder. The
 moving half of a Live Photo is `IMG_1_HEVC.MOV` beside `IMG_1.HEIC`, a hidden row like the
 imported ones, and `Added._put` keeps any other picture from having that name. A sign-in that
-ran out is said on that person's Home and on the keeper's.
+ran out is said on that person's Home and on the keeper's, and so is a copy that stopped for want
+of room: on the family's storage, or on the site's own computer (`OWN_FREE`), which holds no
+originals, only the databases and the small pictures.
 
 Uploads (`site/uploads.py`, `serve --uploads-root DIR`; "Add movies and TV" under your name, address
 `view=uploads`; admins only): movies and TV sent to the library from a browser or another

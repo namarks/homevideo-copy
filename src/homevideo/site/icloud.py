@@ -30,6 +30,10 @@ from the app, or added by hand) is not kept twice. What came from iCloud and is 
 stays gone, and what they delete in iCloud stays here.
 
 One photo is fetched at a time for the whole house, everyone in turn: a first copy takes days.
+It goes straight to the family's storage; this computer's own disk only holds a small picture
+for a moment, to see that it opens. Copying stops when either runs low: the storage below
+`Added.min_free`, this computer below OWN_FREE (its databases, and the small pictures that the
+site makes when the photos are looked at, need that).
 """
 
 from __future__ import annotations
@@ -45,6 +49,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -62,6 +67,7 @@ AGAIN = 3600           # after something went wrong
 STALE = 3 * 86400      # nothing worked for this long: said, whatever the reason
 MISSES = 5             # a photo that can't be fetched is let be after this many tries...
 MISS_REST = 14 * 86400  # ...for this long
+OWN_FREE = 5 * 1024 ** 3  # what this computer's own disk keeps free
 LOOKS = 3              # one that arrives but can't be opened is put with "Other files" after this many
 SIGN_IN_SECS = 600
 STARTS_AN_HOUR = 6     # (Apple locks an account that is guessed at)
@@ -240,10 +246,19 @@ class ICloud:
         out = []
         for u in self.store.users():
             if u["username"] in self.logins and not u["disabled"] and (keeper or u["username"] == user["username"]):
-                state = self.said(u["username"])["state"]
+                said = self.said(u["username"])
+                state = said["state"]
                 if state in ("expired", "stuck"):
-                    out.append({"name": u["display_name"], "you": u["username"] == user["username"], "state": state})
+                    out.append({"name": u["display_name"], "you": u["username"] == user["username"],
+                                "state": state, "full": said["full"]})
         return out
+
+    def own_room(self) -> int:
+        """The least that is free where this computer keeps what comes of a photo: the sign-ins,
+        the databases, the small pictures, and what is only there for a moment."""
+        places = (self.root, Path(self.store.path).resolve().parent, self.added.photos.cache_dir,
+                  Path(tempfile.gettempdir()))
+        return min(shutil.disk_usage(p).free for p in places if p.is_dir())
 
     # ---- signing in ------------------------------------------------------------------
 
@@ -594,6 +609,8 @@ class ICloud:
             return "known"
         if photo.get("odd"):
             return self._miss(seen, number)
+        if self.own_room() < OWN_FREE:
+            raise Refused("There is no room for this on the server.", 507)
 
         def fetch(path: Path, part: str) -> dict | None:
             helper.tell({"get": part, "to": str(path)})

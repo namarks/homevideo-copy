@@ -32,6 +32,7 @@ def cloud(adding, tmp_path, monkeypatch):  # noqa: F811
     helper = tmp_path / "helper.py"
     shutil.copy(Path(__file__).with_name("icloud_pretend_helper.py"), helper)
     monkeypatch.setattr(icloud_mod, "HELPER", helper)
+    monkeypatch.setattr(icloud_mod, "OWN_FREE", 1)  # (whatever the machine that runs this has)
     app.icloud = ICloud(keep, Path(sys.executable), app.added, {"walt"}, (0, 24))
 
     def plan(*photos, **more):
@@ -335,6 +336,36 @@ def test_a_file_damaged_on_the_disk_is_not_kept(cloud, tmp_path, part):
     app.icloud.copy("walt")
     assert _seen(walt, base) == {} and not [p for p in root.rglob("*") if p.is_file()]
     assert _get(walt, f"{base}/api/icloud")[1]["missing"] == 1
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("short", ["own", "storage"])
+def test_copying_stops_when_a_disk_runs_low(cloud, tmp_path, monkeypatch, short):
+    app, base, root, plan = cloud
+    walt, ben = _login(base, "walt"), _login(base, "ben")
+    plan(*(_photo(tmp_path, n, f"IMG_{n}.jpg", _jpeg(c)) for n, c in ((1, "red"), (2, "blue"), (3, "green"))))
+    _sign_in(walt, base)
+    if short == "own":  # (enough for one more)
+        left = iter([icloud_mod.OWN_FREE])
+        monkeypatch.setattr(app.icloud, "own_room", lambda: next(left, icloud_mod.OWN_FREE - 1))
+    else:
+        app.added.min_free = 1 << 60
+    app.icloud.copy("walt")
+    assert len(_seen(walt, base)) == (short == "own")
+    assert not [p for p in root.rglob("*") if p.is_file() and ".sending" in p.parts]
+    me = _get(walt, f"{base}/api/icloud")[1]
+    assert (me["state"], me["full"], me["missing"]) == ("stuck", True, 0) and app.icloud.due() is None
+    assert _get(ben, f"{base}/api/library")[1]["icloud"]["stopped"][0]["full"] is True
+    # Room again: it goes on where it was.
+    monkeypatch.setattr(app.icloud, "own_room", lambda: icloud_mod.OWN_FREE)
+    app.added.min_free = 0
+    app.icloud.copy("walt")
+    me = _get(walt, f"{base}/api/icloud")[1]
+    assert len(_seen(walt, base)) == 3 and (me["state"], me["full"]) == ("on", False)
+
+
+def test_what_is_free_here(cloud):
+    assert 0 < cloud[0].icloud.own_room() <= shutil.disk_usage(cloud[0].icloud.root).total
 
 
 @needs_ffmpeg
