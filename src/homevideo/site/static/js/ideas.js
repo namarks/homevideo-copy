@@ -11,8 +11,10 @@ const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u030
 const wordsOf = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 // Of several things, the one to stand for them: a picture with people in it, a wide one first.
-const coverOf = items => items.find(x => x.people.length && (itemKind(x) === "video" || x.w > x.h)) || items.find(x => x.people.length)
-  || items.find(x => ["video", "photo"].includes(itemKind(x))) || null;
+function coverOf(items) {
+  const pics = items.filter(x => ["video", "photo"].includes(itemKind(x)));  // (a page of writing says nothing this small)
+  return pics.find(x => x.people.length && (itemKind(x) === "video" || x.w > x.h)) || pics.find(x => x.people.length) || pics[0] || null;
+}
 
 /** Everything a search could be about: ``[{kind, label, note, pick, n, cover | person}]``.
  * ``people``: ``[{name, n, more: other words for them, cover}]``. ``pick`` is what choosing it asks for (`FACETS`). */
