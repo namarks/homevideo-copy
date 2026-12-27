@@ -356,6 +356,14 @@ only for whoever deleted it) puts it back as it was or deletes it for good (`Add
 file, the pictures made of it, what was written about it; its number and its
 name in the folder are never used again, so nothing new inherits an old link or picture). Only files under DIR can be deleted, whatever a row says.
 
+What an iPhone sends by itself while the app is closed (`web/phone.py`): iOS does the
+sending for the app (PhotoKit's background upload), one request per photo with the whole
+file as its body, so with no pieces and no cookies: `Authorization: Bearer <session
+token>`, which works for `/api/phone/` and nothing else. `POST /api/phone/check` is a
+trial for logins that may add: it says how much arrived and its SHA-256, and keeps
+nothing. iOS first asks `OPTIONS` whether a file can carry on where it stopped; the
+answer is 501 (no), and it sends it again from the start.
+
 Uploads (`site/uploads.py`, `serve --uploads-root DIR`; "Add movies and TV" under your name, address
 `view=uploads`; admins only): movies and TV sent to the library from a browser or another
 program (Slipcase uses the same `/api/uploads`). A file goes up in pieces (`POST

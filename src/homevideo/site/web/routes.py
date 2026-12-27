@@ -148,6 +148,10 @@ Routes (all but the login page and static files need a signed-in session):
     POST /api/add/<id>/finish       it is all here ({pieces, level, logins}): into the library:
                                     {key, again}
     DELETE /api/add/<id>            never mind
+    POST /api/phone/check           logins that may add: a photo or video as it is, sent whole by an
+                                    iPhone itself while the app is closed (``Authorization: Bearer``
+                                    and the session token). A trial: it is read, summed and let go.
+                                    X-Received-Bytes and X-Received-SHA256 say what arrived
     GET  /api/deleted               what this login deleted and can put back: {items: [{key, name,
                                     kind, at, until}]}
     GET  /media/deleted/<item>      its small picture, for whoever deleted it
@@ -680,6 +684,8 @@ class Routes:
             return self.deleted_change(user)
         if parts[:2] == ["api", "add"]:
             return self.add_change(method, parts[2:], user)
+        if method == "POST" and parts == ["api", "phone", "check"]:
+            return self.phone_check(user)
         if parts[:2] in (["api", "discs"], ["api", "requests"]):
             return self.discs_change(method, parts, user)
         if method == "POST" and parts == ["api", "media", "extras"]:
