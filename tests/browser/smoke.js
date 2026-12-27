@@ -402,6 +402,14 @@ async function desktop(browser) {
   await shown(page, "#scene .nowface");
   const nowIds = await page.$$eval("#scene .nowface", els => els.map(e => e.dataset.nowFace));
   check(nowIds.some(id => onScreenAt.ids.includes(id)), `the faces on screen (${onScreenAt.ids}) are not the ones shown (${nowIds})`);
+  // Hide this folds all of it, also while someone is asked about.
+  await page.click(`#scene .nowface[data-now-face="${nowIds[0]}"]`);
+  await shown(page, "#scene .nowtag-panel .fpick");
+  await page.click('#scene .face-row [data-naming=""]');
+  await shown(page, "#scene .name-line");
+  await gone(page, "#scene .nowtag-panel");
+  await page.click("#scene .name-line");
+  await shown(page, "#scene .nowface");
   await page.click(`#scene .nowface[data-now-face="${nowIds[0]}"]`);
   await shown(page, "#scene .nowtag-panel .fpick");
   check(await page.evaluate(() => document.querySelector("#faces").hidden), "naming beside the player opened the Faces sheet over the video");
@@ -2432,6 +2440,16 @@ async function videoPage(browser) {
   await shown(page, "#strip .frame");
   check(await page.evaluate(() => { const s = document.querySelector("#strip"); return s.scrollWidth <= s.clientWidth + 1; }), "the stills do not fit side by side");
   check(!(await page.locator("#scrub").isVisible()), "the timeline is not folded away");
+  // Share, where there is no phone to share with: the address is copied, and opens this video.
+  await page.evaluate(() => { window.__copied = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { window.__copied = t; } } }); });
+  await page.click("#scene [data-link]");
+  await shown(page, '#scene [data-link]:has-text("Link copied")');
+  const link = await page.evaluate(() => window.__copied);
+  check(link === `${base}/#${new URLSearchParams({ scene: id })}`, `Share copied "${link}"`);
+  const guest = await open(browser, "guest");
+  await guest.goto(link);
+  await shown(guest, "#scene-title");
+  await guest.context().close();
   await page.click("#scene-more");
   await page.click("#more-panel [data-fine]");
   await shown(page, "#scrub");

@@ -294,7 +294,11 @@ setup.push(() => {
       setPlayList(((name && homeRows[name]) || []).map(x => x.id), title ? `in ${title}` : "in this row");
       openScene(ds.homeScene);
       const at = +ds.t || 0, v = $("#video");
-      if (ds.play !== undefined) v.play().catch(() => { /* the player's own button is there */ });
+      if (ds.play !== undefined) {
+        // (Asked to play the day: one after the other, whatever is chosen for other times.)
+        if (((name && homeRows[name]) || []).length > 1) $("#play-on").checked = true;
+        v.play().catch(() => { /* the player's own button is there */ });
+      }
       if (at > 0) { const go = () => { v.currentTime = at; }; if (v.readyState >= 1) go(); else v.addEventListener("loadedmetadata", go, { once: true }); }
     } else if (ds.homeItem) {
       // Step through the row it was in, of its own kind.

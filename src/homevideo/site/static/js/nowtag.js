@@ -211,6 +211,9 @@ export function nowTagFor(sid) {
   if (nt.sid !== sid) Object.assign(nt, { sid, ask: null, done: null, typed: "" });
 }
 
+/** Put the panel away (the naming under a video is folded). */
+export function nowTagClose() { Object.assign(nt, { ask: null, done: null, typed: "" }); }
+
 /** Whether the panel has something to say on this video (a question, or what was saved). */
 export function nowTagOpen(sid) {
   return nt.sid === sid && !!(nt.ask || nt.done);
