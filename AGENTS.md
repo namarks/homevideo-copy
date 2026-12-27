@@ -1363,7 +1363,7 @@ and TV (for whoever has them), My things with the Add button under it (for whoev
 something there or may add), "Help with dates and names" (editors; the page the code and these
 notes call Help label: it asks when a video was, who is in it and where). Each is an entry of one size with a small
 picture; none is a heading, and only Add looks like a button. What belongs to one of these places is
-on its page, not in the menu: the kinds (All, Videos, Photos, Documents, Recipes) are tabs over
+on its page, not in the menu: the kinds (Everything, Photos, Videos, Letters and papers, Recipes) are tabs over
 the library with the albums beside them, the map is the "Grid | Map" switch, Private and Shared
 are the tabs of My things, and Movies, TV shows and Discs and requests are tabs of each other.
 `placeOf` (nav.js) says which entry a page belongs to and `markPlace` (home.js) lights it;
@@ -1398,6 +1398,13 @@ where they were, and any other login starts the page over (a reload), so nothing
 gathered for the last login (people, the tree, photos, answers still on their way) is
 shown to the next. A new cache needs no clearing of its own because of that.
 
+The library opens on the newest things (`sortFor` in layout.js; videos alone, papers alone, an
+album and a trip go from the beginning). Its tabs stay in view all the way down (`.lib-bar`,
+its height is `--tabs-h`), with one Filters button beside them for the rest: a sheet at the
+side, or at the foot of a phone. Any year is one tap away on the rail at the right edge, on a
+phone one drag of the handle there (`#yeardrag`); a year far down the list is drawn from its
+own heading on (`startAt` in library.js), with a button back to the one before.
+
 Every place on the site has an address, kept in the part after `#` beside the
 filters and the open video (`scene=`): `view=people`, `person=<name>`, `group=<unnamed
 group id>`, `view=loose`, `tree=<name>` (the tree drawn around them), `view=help`,
@@ -1405,7 +1412,7 @@ group id>`, `view=loose`, `tree=<name>` (the tree drawn around them), `view=help
 this?" about it), `view=changes` (Recent changes),
 `view=add` (adding things of their own), `view=who-sees` (Who can see what),
 `addto=<item key>` or `addto=new` (the album sheet, over whatever else is open),
-`filters=1` (a phone's Filters sheet, over the library: static/js/filters.js. Back or its
+`filters=1` (the Filters sheet, over the library: static/js/filters.js. Back or its
 own buttons take that step back and keep what was picked, `backFromFilters`). A person's
 address also carries `pid=<their id>` once their page has said it (`viewParams`): the id
 says who, the name is how the address was written, so a bookmark or a link from before a

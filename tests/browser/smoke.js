@@ -840,8 +840,11 @@ async function desktop(browser) {
   await kind(page, "Photos");
   await shown(page, "main.results .card");
   const before = await page.locator("main.results .card").count();
+  await page.click("#filters-toggle");
   await page.click('.fbtn:has-text("Where")');
   await page.click('.fpop:not([hidden]) >> text=Carmel, California');
+  await page.click("#filters-done");
+  await gone(page, "#fsheet");
   await at(page, /areas=Carmel/, "the photo town filter is not in the address");
   const near = await page.locator("main.results .card").count();
   check(near > 0 && near < before, `the town filter left ${near} of ${before} photos`);
@@ -1090,7 +1093,7 @@ async function desktop(browser) {
   check(await page.locator("#album-head .stack-lead [data-part]").count() === 4, "the series that won a prize does not come first");
   await page.click('#album-head .stack-years [data-jump="3"]');
   await page.waitForFunction(() => window.scrollY > 200);
-  check(await page.locator('#nav-kinds .on:has-text("Documents")').count() === 1, "a stack of documents is not in Documents");
+  check(await page.locator('#nav-kinds .on:has-text("Letters and papers")').count() === 1, "a stack of documents is not in Documents");
   await page.click('#album-head [data-topic="Weather"]');
   await page.waitForFunction(() => document.querySelectorAll("#grid .card").length === 15);
   await page.fill("#q", "ferry");
@@ -1422,7 +1425,7 @@ async function desktop(browser) {
   await page.click("#library-open");
   await gone(page, "#people");
   check(await page.locator("#library-open.on").count() === 1 && await page.locator("#people-open.on").count() === 0, "the menu does not say the library is open");
-  await page.click('[data-libview="map"]');
+  await page.click('.viewsw [data-libview="map"]');
   await at(page, /(^|[#&])map=1(&|$)/, "the map has no address");
   await shown(page, "#map .mpin");
   check(/on the map/.test(await page.textContent("#map-note")), "the map does not say how many it shows");
@@ -1432,7 +1435,7 @@ async function desktop(browser) {
   check(pinned >= 2, "the map shows fewer than two photos");
   await page.reload();
   await shown(page, "#map .mpin");
-  await page.click('[data-libview="map"]');  // (already on: nothing changes)
+  await page.click('.viewsw [data-libview="map"]');  // (already on: nothing changes)
   // (Zoomed out far enough, photos near each other share a pin.)
   const many = page.locator("#map .mpin:has(b)");
   for (let i = 0; i < 6 && !(await many.count()); i++) {
@@ -1466,7 +1469,7 @@ async function desktop(browser) {
     await page.keyboard.press("Escape");
     await gone(page, "#photo-view");
   }
-  await page.click('[data-libview="grid"]');
+  await page.click('.viewsw [data-libview="grid"]');
   await shown(page, "main.results .card");
   await at(page, /^(?!.*map=1)/, "the grid still says map");
   await page.goBack();
@@ -2019,9 +2022,30 @@ async function phone(browser) {
   await shown(page, "#scene");
   await page.goBack();
   await gone(page, "#scene");
+  // The handle down the side: any year, with a finger (or the arrow keys).
+  await page.waitForFunction(() => !document.querySelector("#yeardrag").hidden);
+  await page.focus("#yeardrag");
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#grid > .gsec[data-g="1"]');
+    return el && el.getBoundingClientRect().top < window.innerHeight / 2;
+  }).catch(() => check(false, "the handle does not go to the next year"));
+  const box = await page.locator("#yeardrag").boundingBox();
+  await page.mouse.move(box.x + box.width - 10, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 10, 2000);
+  check((await page.textContent("#yeardrag b")).trim() !== "", "the handle does not say which year it is at");
+  await page.mouse.up();
+  await page.waitForFunction(() => {
+    const all = document.querySelectorAll("#grid > .gsec"), max = +document.querySelector("#yeardrag").getAttribute("aria-valuemax");
+    return +all[all.length - 1].dataset.g === max;
+  }).catch(() => check(false, "the handle at the foot is not the last year"));
+  await page.evaluate(() => window.scrollTo(0, 0));
   // The map, under the filters (a view-only login: no photos' points, so maybe no pins).
   await page.click("#tabbar [data-go=library]");
-  await page.click('[data-libview="map"]');
+  await page.click("#filters-toggle");
+  await page.click('#fsheet [data-libview="map"]');
+  await gone(page, "#fsheet");
   await shown(page, "#map-wrap");
   await page.waitForFunction(() => document.querySelector("#map.leaflet-container"));
   const fits2 = await page.evaluate(() => {
@@ -2029,11 +2053,11 @@ async function phone(browser) {
     return r.height >= 300 && r.bottom <= document.querySelector("#tabbar").getBoundingClientRect().top + 1;
   });
   check(fits2, "the map does not fit above the tab bar");
-  await page.click('[data-libview="grid"]');
+  await page.click('.viewsw [data-libview="grid"]');
   step = "on a phone: one Filters button, and a sheet with everything to choose from";
-  // Nothing but the search and one line of buttons over the pictures.
+  // Nothing but the search, the kinds and one line of buttons over the pictures.
   const above = await page.evaluate(() => document.querySelector("#grid").getBoundingClientRect().top - document.querySelector("#top").getBoundingClientRect().bottom);
-  check(above < 80, `${above} px of controls between the search and the pictures`);
+  check(above < 130, `${above} px of controls between the search and the pictures`);
   await page.click("#filters-toggle");
   await at(page, /filters=1/, "the open filters are not in the address");
   await page.click('#kinds [data-kind-tab="Videos"]');
@@ -2060,7 +2084,7 @@ async function phone(browser) {
   await page.goBack();
   await shown(page, "#map-wrap");
   await gone(page, "#fsheet");
-  await page.click('[data-libview="grid"]');
+  await page.click('.viewsw [data-libview="grid"]');
   // Leaving through a link in it closes it too.
   await page.click("#filters-toggle");
   await page.click('[data-fopen="people"]');
@@ -2227,7 +2251,7 @@ async function ownThings(browser) {
   await own.click("#mine-open");
   await shown(own, "#mine-head");
   check(await own.locator("#mine-open.on").count() === 1 && await own.locator("#library-open.on").count() === 0, "the menu does not say My things is open");
-  await gone(own, "#lib-bar");
+  await gone(own, "#nav-kinds");
   await own.click('#mine-head [data-mine="Private"]');
   await shown(own, '#mine-head.private :text("Only you see these")');
   await shown(own, "#grid .doc-card");

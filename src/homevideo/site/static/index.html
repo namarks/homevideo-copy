@@ -102,16 +102,17 @@
       <div id="mine-head" class="mine-head" hidden></div>
       <div class="lib-bar" id="lib-bar">
         <nav id="nav-kinds" class="lib-kinds" aria-label="What kind of thing"></nav>
-        <div id="nav-albums" class="lib-albums"></div>
+        <button class="filters-toggle" id="filters-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="fsheet"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></svg>Filters<span id="filters-n"></span></button>
       </div>
+      <div id="nav-albums" class="lib-albums"></div>
       <div class="results-head">
-        <button class="filters-toggle" id="filters-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="fsheet">Filters<span id="filters-n"></span></button>
         <div class="fsheet" id="fsheet"><div class="fs-box">
           <div class="fs-head"><b>Filters</b><button type="button" class="icon" id="filters-close" aria-label="Close">&times;</button></div>
           <div class="fs-body">
             <nav class="kinds" id="kinds" aria-label="What kind of thing" hidden></nav>
             <div class="filters" id="facets" aria-label="Filters"></div>
             <div class="fs-order" id="fs-order" role="group" aria-label="Order"></div>
+            <div class="fs-order fs-map" role="group" aria-label="Show as"><h3>Show as</h3><div><button type="button" class="kind" data-libview="grid">Pictures</button><button type="button" class="kind" data-libview="map">On a map</button></div></div>
           </div>
           <div class="fs-foot"><button type="button" class="link" id="filters-clear">Clear all</button><button type="button" class="primary" id="filters-done"></button></div>
         </div></div>
@@ -122,7 +123,6 @@
           </span>
           <button type="button" class="pillbtn" id="share-pick" aria-pressed="false" hidden>Pick to share</button>
           <input type="checkbox" id="blank" hidden>
-          <select id="jump" class="jump" aria-label="Jump to a year" hidden></select>
           <label class="sort">Sort
             <select id="sort">
               <option value="old">Oldest first</option>
@@ -136,6 +136,7 @@
       <div id="album-head" class="album-head" hidden></div>
       <div id="grid"></div>
       <nav id="rail" class="rail" aria-label="Years" hidden></nav>
+      <div id="yeardrag" class="yeardrag" role="slider" tabindex="0" aria-label="Go to a year" aria-valuemin="0" hidden><b></b><i></i></div>
       <div id="map-wrap" class="map-wrap" hidden>
         <div id="map" class="map" aria-label="Map of where things were taken"></div>
         <p id="map-note" class="map-note" aria-live="polite"></p>

@@ -206,37 +206,60 @@ body.at-home.has-hero:not(.hero-past, .in-section, .searching) .me-btn:is(:hover
   cursor: pointer; text-align: left; }
 .htile small { color: var(--muted); }
 .htile:hover { border-color: var(--accent); }
-/* What kind of thing: tabs over the library's page (chips in a phone's filters) */
-.lib-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 20px; margin: 2px 0 14px; border-bottom: 1px solid var(--line); }
-.lib-bar:not(:has(.lib-kinds:not([hidden]) button, .lib-albums button)) { display: none; }  /* (one kind, no album: nothing to choose) */
-.lib-kinds { display: flex; flex-wrap: wrap; gap: 0 6px; }
-.lib-kind { display: inline-flex; align-items: baseline; gap: 7px; border: 0; background: none; padding: 8px 12px 10px; margin-bottom: -1px;
-  border-bottom: 3px solid transparent; font-size: 17px; color: var(--muted); white-space: nowrap; }
-.lib-kind small { font-size: 13px; }
-.lib-kind:hover { color: var(--text); }
-.lib-kind.on { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
-.kinds { display: none; }
+/* What kind of thing: large tabs over the library's page, in view all the way down it. */
+.lib-bar { position: sticky; top: var(--top-h, 56px); z-index: 4; display: flex; align-items: center; gap: 12px; margin: 0 -18px; padding: 6px 18px;
+  background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); }
+.lib-kinds { flex: 0 1 auto; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.lib-kinds::-webkit-scrollbar { display: none; }
+.lib-kind { flex: none; min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--chip); font-size: 16px; white-space: nowrap; }
+.lib-kind small { display: none; }  /* (how many: under Filters) */
+.lib-kind:hover { background: var(--line); }
+.lib-kind.on { background: var(--text); color: var(--bg); font-weight: 600; }
+.filters-toggle { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; padding: 0 16px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--panel); color: var(--text); font-size: 15px; white-space: nowrap; }
+.filters-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.filters-toggle.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.filters-toggle #filters-n { white-space: pre; }
 .kind { border: 1px solid var(--line); background: var(--chip); border-radius: 999px; padding: 6px 14px;
   white-space: nowrap; font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
 .kind small { color: var(--muted); font-size: 12px; }
 .kind.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .kind.on small { color: rgba(255,255,255,.85); }
-/* filters: a button each, the list drops down under it */
-.filters { display: flex; flex-wrap: wrap; gap: 8px; }
-.fdrop { position: relative; }
-.fbtn { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 13px;
-  font-size: 14px; white-space: nowrap; }
-.fbtn span { color: var(--muted); font-size: 11px; }
-.fbtn i { font-style: normal; }
-.fbtn small { display: none; }
-/* (On a phone these are a sheet behind one Filters button: see "phones" below.) */
-.fsheet, .fs-box, .fs-body { display: contents; }
-.fs-head, .fs-foot, .fs-order, .filters-toggle { display: none; }
-.fbtn.on { border-color: var(--accent); color: var(--accent); }
-.fbtn[aria-expanded="true"] { background: var(--chip); }
-.fpop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 12; width: max-content; min-width: 240px;
-  max-width: min(420px, 90vw); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 12px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.25); margin: 0; }
+/* Filters: one button, and a sheet with a row for each question (its lists open under it), the order. */
+body.filters-open { overflow: hidden; }
+.fsheet { display: none; }
+.fsheet.open { display: flex; justify-content: flex-end; position: fixed; inset: 0; z-index: 19; background: rgba(0,0,0,.45); color: var(--text); }
+.fs-box { display: flex; flex-direction: column; width: min(440px, 100%); height: 100%; background: var(--bg);
+  overflow: hidden; }
+.fs-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px 16px; font-size: 18px; }
+.fs-body { display: block; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 12px; }
+.fs-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line);
+  padding: 10px 16px max(10px, env(safe-area-inset-bottom)); }
+.fs-foot .link { min-height: 44px; font-size: 15px; white-space: nowrap; }
+.fs-foot .link:disabled { opacity: .4; }
+.fs-foot .primary { flex: 0 1 240px; min-height: 46px; }
+.kinds:not([hidden]), .fs-order > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.fsheet .kind { min-height: 40px; }
+.filters { display: block; margin-top: 14px; border-top: 1px solid var(--line); }
+.fdrop { border-bottom: 1px solid var(--line); }
+.fbtn, .fbtn[aria-expanded="true"] { display: flex; align-items: center; width: 100%; min-height: 50px; border: 0; background: none;
+  border-radius: 0; padding: 0 2px; font-size: 16px; text-align: left; }
+.fbtn i { display: none; }
+.fbtn small { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 14px; padding: 0 10px 0 16px; }
+.fbtn span { margin-left: auto; font-size: 13px; }
+.fbtn[aria-expanded="true"] span { transform: rotate(180deg); }
+.fpop { position: static; width: auto; min-width: 0; max-width: none; max-height: none; overflow: visible; background: none; border: 0;
+  border-radius: 0; box-shadow: none; padding: 2px 0 4px; }
+.fpop > .facet:only-child h3 { display: none; }  /* (the row above says it) */
+.fpop .facet { margin-bottom: 12px; }
+.fpop .opt { min-height: 42px; font-size: 15px; }
+.fpop .link.more { min-height: 40px; font-size: 14px; }
+.facet-find { font-size: 16px; min-height: 42px; }
+.fs-order { padding-top: 14px; }
+.fs-order h3 { margin: 0 0 8px; font-size: 16px; font-weight: 400; }
+body.no-places:not(.map-view) .fs-map { display: none; }
+.fbtn.on { color: var(--accent); }
+.fbtn span { color: var(--muted); }
 .fpop .opts.compact { grid-template-columns: repeat(4, minmax(64px, 1fr)); }
 .chips-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 0 0; }
 .chips-bar[hidden] { display: none; }
@@ -272,8 +295,8 @@ body.at-home.has-hero:not(.hero-past, .in-section, .searching) .me-btn:is(:hover
 .sort select { margin-left: 6px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line);
   background: var(--panel); }
 /* A group (a year, a tape): its heading stays under the top bar while its things go by. */
-.gsec { scroll-margin-top: var(--top-h, 56px); }
-.gsec > .group { position: sticky; top: var(--top-h, 56px); z-index: 2; margin: 14px -18px 0; padding: 8px 18px;
+.gsec { scroll-margin-top: calc(var(--top-h, 56px) + var(--tabs-h, 0px)); }
+.gsec > .group { position: sticky; top: calc(var(--top-h, 56px) + var(--tabs-h, 0px)); z-index: 2; margin: 14px -18px 0; padding: 8px 18px;
   background: color-mix(in srgb, var(--bg) 94%, transparent); font-size: 22px; line-height: 1.25; }
 .group small { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 6px; }
 .gsec > .grid { margin: 4px 0 18px; }
@@ -319,16 +342,24 @@ body.at-home.has-hero:not(.hero-past, .in-section, .searching) .me-btn:is(:hover
 .grid.pages .thumb { aspect-ratio: 17 / 22; }
 
 /* The years at the right edge: any of them one tap away. */
-.rail { position: fixed; right: 0; top: calc(var(--top-h, 56px) + 8px); bottom: 12px; width: 58px; z-index: 3;
+.rail { position: fixed; right: 0; top: calc(var(--top-h, 56px) + var(--tabs-h, 0px) + 8px); bottom: 12px; width: 58px; z-index: 3;
   display: flex; flex-direction: column; }
 .rail[hidden] { display: none; }
 .rail button { flex: 0 1 36px; border: 0; background: none; color: var(--muted); font-size: 12px; line-height: 16px; padding: 2px 10px 2px 4px;
   text-align: right; white-space: nowrap; border-radius: 6px 0 0 6px; }
 .rail button:hover { color: var(--text); background: var(--chip); }
 .rail button.on { color: var(--accent); font-weight: 700; }
-.jump { display: none; max-width: 130px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); }
 @media (min-width: 801px) { body.has-rail .results { padding-right: 62px; } body.has-rail .gsec > .group { margin-right: 0; } }
-@media (max-width: 800px) { .rail { display: none; } .jump:not([hidden]) { display: inline-block; } }
+/* On a phone: a handle down the right side, and beside it the year it is at while a finger moves it. */
+.yeardrag { position: fixed; right: 0; z-index: 4; display: none; align-items: center; gap: 10px; height: 72px; padding: 0 5px 0 0; touch-action: none; user-select: none;
+  -webkit-user-select: none; -webkit-touch-callout: none; opacity: 0; transition: opacity .25s; }
+.yeardrag i { width: 7px; height: 60px; border-radius: 9px; background: var(--accent); box-shadow: 0 0 0 1.5px var(--bg); }
+.yeardrag::before { content: ""; position: absolute; inset: 0 0 0 auto; width: 44px; }  /* (room for a finger) */
+.yeardrag b { padding: 9px 16px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 18px; visibility: hidden; }
+.yeardrag.moving b { visibility: visible; }
+.yeardrag.awake, .yeardrag:focus-visible { opacity: 1; }
+@media (max-width: 800px) { .rail { display: none; } .yeardrag:not([hidden]) { display: flex; } }
+.grid-less { display: block; margin: 14px auto 4px; }
 .more-details { margin-top: 14px; }
 .more-details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .more-details p { margin: 8px 0 0; }
@@ -1389,54 +1420,26 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
   :root { --side-w: 0px; }
   #app:not([hidden]) { display: block; }
   .side { display: none; }
-  .top-brand { display: block; }
+  /* One line on every page: the search and who is signed in. */
+  .top { flex-wrap: nowrap; }
+  .top .search { order: 0; flex: 1 1 auto; }
   .me-btn #me-name, .me-btn .caret { display: none; }
-  /* One line over the pictures: Filters, Grid or Map, a year to go to. (How much there
-     is follows once something was asked; each year says its own.) */
+  /* Only the tabs over the pictures. (How much there is follows once something was
+     asked; each year says its own. The map and the order are under Filters.) */
   .results-head { gap: 8px; }
-  .filters-toggle { display: inline-flex; align-items: center; min-height: 40px; border: 1px solid var(--line); background: var(--panel);
-    border-radius: 999px; padding: 0 16px; font-size: 15px; white-space: nowrap; color: var(--text); }
-  .filters-toggle.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .filters-toggle #filters-n { white-space: pre; }
+  .lib-bar { margin: 0 -12px; padding: 6px 12px; gap: 8px; }
+  .lib-kind { padding: 0 16px; }
+  .filters-toggle { padding: 0 12px; }
+  body:not(.map-view) .viewsw { display: none; }
   .results-tools { display: contents; }
   .viewsw button { min-height: 40px; padding: 0 14px; font-size: 14px; }
-  .jump { font-size: 14px; width: 104px; min-height: 40px; margin-left: auto; }
   .sort { display: none; }
   .count { order: 5; flex: 1 0 100%; }
   .count:empty, .results:has(#chips[hidden]) .count { display: none; }
-  /* The sheet: kinds, a row for each question (its lists open under it), the order. */
-  body.filters-open { overflow: hidden; }
-  .fsheet { display: none; }
-  .fsheet.open { display: flex; align-items: flex-end; position: fixed; inset: 0; z-index: 19; background: rgba(0,0,0,.45); color: var(--text); }
-  .fs-box { display: flex; flex-direction: column; width: 100%; max-height: calc(100% - 48px); background: var(--bg);
-    border-radius: 16px 16px 0 0; overflow: hidden; }
-  .fs-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px 16px; font-size: 18px; }
-  .fs-body { display: block; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 12px; }
-  .fs-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line);
-    padding: 10px 16px max(10px, env(safe-area-inset-bottom)); }
-  .fs-foot .link { min-height: 44px; font-size: 15px; white-space: nowrap; }
-  .fs-foot .link:disabled { opacity: .4; }
-  .fs-foot .primary { flex: 0 1 240px; min-height: 46px; }
-  .kinds:not([hidden]), .fs-order > div { display: flex; flex-wrap: wrap; gap: 8px; }
-  .fsheet .kind { min-height: 40px; }
-  .filters { display: block; margin-top: 14px; border-top: 1px solid var(--line); }
-  .fdrop { border-bottom: 1px solid var(--line); }
-  .fbtn, .fbtn[aria-expanded="true"] { display: flex; align-items: center; width: 100%; min-height: 50px; border: 0; background: none;
-    border-radius: 0; padding: 0 2px; font-size: 16px; text-align: left; }
-  .fbtn i { display: none; }
-  .fbtn small { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 14px; padding: 0 10px 0 16px; }
-  .fbtn span { margin-left: auto; font-size: 13px; }
-  .fbtn[aria-expanded="true"] span { transform: rotate(180deg); }
-  .fpop { position: static; width: auto; min-width: 0; max-width: none; max-height: none; overflow: visible; background: none; border: 0;
-    border-radius: 0; box-shadow: none; padding: 2px 0 4px; }
-  .fpop > .facet:only-child h3 { display: none; }  /* (the row above says it) */
-  .fpop .facet { margin-bottom: 12px; }
-  .fpop .opt { min-height: 42px; font-size: 15px; }
-  .fpop .link.more { min-height: 40px; font-size: 14px; }
-  .facet-find { font-size: 16px; min-height: 42px; }
-  .fs-order:not([hidden]) { display: block; padding-top: 14px; }
-  .fs-order h3 { margin: 0 0 8px; font-size: 16px; font-weight: 400; }
-  .lib-bar { display: none; }
+  .fsheet.open { align-items: flex-end; }
+  .fs-box { width: 100%; height: auto; max-height: calc(100% - 48px); border-radius: 16px 16px 0 0; }
+  .fs-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .lib-albums { display: none; }
   /* (Three tabs need the whole width: what stands beside them goes under them.) */
   .scene-bar:has(> .watch-tabs:not([hidden])) { flex-wrap: wrap; }
   .watch-tabs { flex: 1 1 100%; min-width: 0; overflow-x: auto; }
@@ -1459,12 +1462,11 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
   .hero-cap small { font-size: 15px; }
   .hero-cap h2 { margin: 3px 0 14px; font-size: 26px; }
   /* The greeting, the search as a button, and who is signed in, over the picture. */
-  body.at-home.has-hero .top-brand { display: none; }
   body.at-home.has-hero .top-hello { display: block; flex: 1; min-width: 0; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.at-home.has-hero .q-open { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: -4px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
   .q-open svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   body.at-home.has-hero:not(.searching) .search { display: none; }
-  body.at-home.has-hero.searching .q-open { visibility: hidden; }
+  body.at-home.has-hero.searching :is(.q-open, .top-hello) { display: none; }
   /* A phone: the next card peeks in and a finger moves the row. */
   .hrow { grid-auto-columns: 168px; }
   .hrow.htrips { grid-auto-columns: 78%; }
@@ -1547,7 +1549,8 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
 
 /* Favorites and albums */
 /* (Over the library's page, beside the kinds; a phone has them on Home and under Filters > What.) */
-.lib-albums { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; padding-bottom: 8px; }
+.lib-albums { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; }
+.lib-albums:empty { display: none; }
 .lib-albums-h { color: var(--muted); font-size: 13px; margin-right: 2px; }
 .lib-album { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: 14px;
   white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }

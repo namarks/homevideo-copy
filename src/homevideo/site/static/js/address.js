@@ -25,7 +25,7 @@ import { ex, openExplain } from "./explain.js";
 import { dc, openDiscs } from "./discs.js";
 import { openTape, showMoment, tp } from "./tape.js";
 import { seriesOf } from "./articles.js";
-import { backFromFilters, hasSheet, setSheet } from "./filters.js";
+import { backFromFilters, setSheet } from "./filters.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -238,7 +238,7 @@ async function applyView(p, under = null) {
       if (!$("#apick").hidden) closePick();
     }
     // A phone's filters lie over the library alone; elsewhere there is no sheet for them.
-    const filters = p.has("filters") && hasSheet() && !state.home && !p.has("scene") && !VIEW_KEYS.some(k => k !== "filters" && p.has(k));
+    const filters = p.has("filters") && !state.home && !p.has("scene") && !VIEW_KEYS.some(k => k !== "filters" && p.has(k));
     if (!filters) p.delete("filters");
     setSheet(filters, load.under);
     if (view !== "changes" && !$("#changes").hidden) closeChanges();
