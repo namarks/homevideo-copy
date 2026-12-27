@@ -182,6 +182,22 @@ async function desktop(browser) {
   await page.waitForFunction(n => document.querySelectorAll("main.results .card").length < n, all);
   await at(page, /q=birthday/, "the search is not in the address");
 
+  step = "the search helps from the first letters, and says so when nothing fits";
+  await page.fill("#q", "gre");
+  await shown(page, '#suggest .sg:has-text("Greta Example"):has-text("Person")');
+  await page.click('#suggest .sg:has-text("Greta Example")');
+  await at(page, /people=Greta(\+|%20)Example/, "a person from the search's suggestions is not what the library shows");
+  check(await page.inputValue("#q") === "", "the letters typed stay in the search");
+  await page.click('.chip[data-unpick="people"]');
+  await page.fill("#q", "2021");
+  await shown(page, '#suggest .sg:has-text("2021")');
+  await page.fill("#q", "xqzvw");
+  await shown(page, '#suggest .sg-none:has-text("Nothing fits")');
+  check(await page.locator("#suggest .sg").count() > 1, "nothing is offered to someone who found nothing");
+  await page.fill("#q", "birthday");
+  await shown(page, "main.results .card[data-open]");
+  await gone(page, "#suggest .sg-none");
+
   step = "a video opens at its own address, its file is served, and Back closes it";
   await page.click("main.results .card[data-open]");
   await shown(page, "#scene");

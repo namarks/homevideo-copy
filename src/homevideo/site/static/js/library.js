@@ -22,6 +22,7 @@ import { mp, renderMap } from "./map.js";
 import { spanLabel } from "./moments.js";
 import { renderSheet } from "./filters.js";
 import { inColour } from "./motion.js";
+import { renderSuggest } from "./suggest.js";
 import { paintPicks, picking, renderShareBar } from "./share.js";
 import { sharingChanged } from "./manage.js";
 import { setCircle } from "./owners.js";
@@ -345,6 +346,8 @@ export function refresh(persist = true) {
   $("#sort option[value=tape]").disabled = sortMode() !== "tape" && !state.results.some(s => s.tape);
   state.shown = GRID_STEP;
   renderChips();
+  // (Photos that only look like it are a guess: with nothing else, nothing fits.)
+  renderSuggest(best.length + texts.length > 0 || (!loose && rest.length > 0));
   if (!state.home) renderFacets(f, text);  // (Home stands in place of them: leaving it draws them)
   renderGrid();
   renderAlbumNav(); renderAlbumHead();
