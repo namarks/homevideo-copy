@@ -213,3 +213,44 @@ def test_into_a_movie_that_is_there(tmp_path, monkeypatch):
     (tmp_path / "01.1.ger.forced.mks").touch()
     assert reading.put_in(mp4, [saved[0], tmp_path / "01.1.ger.forced.mks"], False, {"French (forced)"})
     assert names_in(mp4) == [("English", []), ("German", []), ("English", sdh)]
+
+
+def shown_to_all(mp4):
+    """For each subtitle track, whether the player shows it to everybody."""
+    with mp4.open("rb") as f:
+        _, moov = soundtracks._index(f)
+    traks = [whole for kind, _, whole in soundtracks._boxes(moov[8:]) if kind == b"trak" and b"tx3g" in whole]
+    return [t[(at := t.index(b"tx3g") + 12):at + 4] == b"\xc0\0\0\0" for t in traks]
+
+
+def test_subtitles_stay_as_they_are_when_the_soundtracks_get_other_names(tmp_path):
+    film, talk = "0.02+0.9*abs(sin(t*0.7)*sin(t*0.23))", "0.02+0.9*abs(sin(t*1.1+1)*cos(t*0.31))"
+    mp4 = tmp_path / "movie.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=60", "-f", "lavfi", "-i", "anoisesrc=d=60:r=48000",
+                    "-filter_complex", f"[1]asplit[a][b];[a]volume='{film}':eval=frame[f];[b]volume='{talk}':eval=frame[t]",
+                    "-map", "0", "-map", "[f]", "-map", "[t]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=eng", *appletv.LAYOUT, str(mp4)], check=True)
+    said = [f"[Door {n}]\nline number{n} of the film" for n in range(20)]
+    saved = []
+    for name, texts in [("01.0.eng", said), ("01.1.fre", [f"ligne {n}" for n in range(20)]), ("01.2.fre.forced", ["LONDRES"])]:
+        write(tmp_path, f"{name}.srt", texts, 2)
+        saved.append(tmp_path / f"{name}.mks")
+        saved[-1].touch()
+    assert soundtracks.sort_again(mp4, "English", [])  # (first without subtitles)
+    assert reading.put_in(mp4, saved, False)
+
+    def subtitles():
+        info = appletv.probe(mp4)
+        subs = [s for s in info["streams"] if s["codec_type"] == "subtitle"]
+        words = [subprocess.run(["ffmpeg", "-v", "error", "-i", str(mp4), "-map", f"0:{s['index']}", "-f", "srt", "-"],
+                                check=True, capture_output=True, text=True).stdout for s in subs]
+        return [s["tags"]["handler_name"] for s in subs], [s["tags"]["language"] for s in subs], names_in(mp4)[2:], shown_to_all(mp4), words
+
+    before = subtitles()
+    assert before[0] == ["English SDH", "French", "French (forced)"] and before[3] == [False, False, True]
+    assert before[2][0][1] and [name for name, _ in before[2]] == ["English", "French", "French"]
+    for _ in range(2):
+        assert soundtracks.sort_again(mp4, "English", ["English audio description"])
+        assert subtitles() == before
+        assert names_in(mp4)[:2] == [("English mono", ["main-program-content", "original-content"]),
+                                     ("English audio description", ["auxiliary-content"])]

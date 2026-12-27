@@ -316,14 +316,12 @@ def fit(video: Path, p: dict, saved: list[Path], log: Callable[[str], None],
     for line in why:
         log(f"left out {line}")
     # A DVD's closed captions come out as text without a name, in the language of one of these.
-    p["text_names"], taken = {}, {t.name for t in p["read"]}
+    # (What was named here before is named once more, for the player.)
+    p["text_names"], taken = appletv.text_names(p), {t.name for t in p["read"]}
     for s in p["text_subs"]:
         tags = s.get("tags") or {}
         lang = appletv.LANGS.get((tags.get("language") or "").lower())
-        if tags.get("handler_name", "SubtitleHandler") != "SubtitleHandler":
-            p["text_names"][s["index"]] = tags["handler_name"]  # (named here before: once more, for the player)
-            continue
-        if tags.get("title") or lang not in {t.lang for t in p["read"]}:
+        if s["index"] in p["text_names"] or tags.get("title") or lang not in {t.lang for t in p["read"]}:
             continue
         with tempfile.TemporaryDirectory() as d:
             srt = Path(d) / "x.srt"

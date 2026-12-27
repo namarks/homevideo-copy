@@ -197,13 +197,17 @@ def mark(mp4: Path, p: dict) -> None:
         named[2 + n] = (p["audio"][n][3], name, marks)
     words, forced = 2 + len(p["audio"]), set()
     read = p.get("read") or []
-    for n, t in enumerate(read):  # (the player itself writes "SDH" and "Forced" behind these names)
-        named[words + n] = (t.lang, t.name.replace(" SDH", "").replace(" (forced)", ""), SDH if t.sdh else [])
+    plain = lambda name: name.replace(" SDH", "").replace(" (forced)", "")  # noqa: E731 (the player itself writes these behind it)
+    for n, t in enumerate(read):
+        named[words + n] = (t.lang, plain(t.name), SDH if t.sdh else [])
         if t.forced:
             forced.add(words + n)
     for n, s in enumerate(p.get("text_subs") or []):
-        if name := p.get("text_names", {}).get(s["index"]):
-            named[words + len(read) + n] = ((s.get("tags") or {}).get("language"), name.replace(" SDH", ""), SDH if " SDH" in name else [])
+        name = p.get("text_names", {}).get(s["index"], "")
+        if name:
+            named[words + len(read) + n] = ((s.get("tags") or {}).get("language"), plain(name), SDH if " SDH" in name else [])
+        if appletv.shown_to_all(s, name):
+            forced.add(words + len(read) + n)
     if not named:
         return
     with mp4.open("r+b") as f:
@@ -261,6 +265,7 @@ def sort_again(file: Path, original: str | None, names: list[str]) -> bool:
     those belong to the exact file."""
     info = appletv.probe(file)
     p = appletv.plan_again(info)
+    p["text_names"] = appletv.text_names(p)
     arrange(file, info, p, original)
     if not p.get("names"):
         log("nothing to sort")
