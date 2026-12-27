@@ -8,7 +8,7 @@ import { fmtDur, itemCard, setPlayList, shortName, showKind, showOnly, thumbUrl,
 import { openScene } from "./video.js";
 import { syncAddress } from "./address.js";
 import { labelQueue, labelVideo } from "./help.js";
-import { cropAttr, initial, lazyCrops, loadPeople, openPeople, pp } from "./people.js";
+import { cropAttr, initial, lazyCrops, openPeople, pp, renewPeople } from "./people.js";
 import { openPhotoView } from "./photos.js";
 import { SECTIONS, closeFacet, openSection, placeOf } from "./nav.js";
 import { albumRows, showAlbum } from "./albums.js";
@@ -267,7 +267,7 @@ export function applyHome() {
   document.body.classList.toggle("at-home", !!state.home);
   if (state.home) {
     renderHome();
-    if (!pp.list && !pp.listing && state.facesOn !== false) loadPeople(true).then(() => { if (state.home) renderHome(); });
+    renewPeople();
   } else if (was) el.innerHTML = "";
   syncNav();
 }
@@ -330,8 +330,9 @@ export function markPlace() {
 export function syncNav() {
   markPlace();
   markTabs();
-  // Anything else open on top (a video, a photo, Account...) hides the bottom bar.
-  const over = [...document.querySelectorAll("#scene, #tape, #photo-view, #account, #admin, #photos, #faces")]
+  // Anything else open on top (a video, a photo, Account...) hides the bottom bar; a
+  // document leaves room for it.
+  const over = [...document.querySelectorAll("#scene, #tape, #photo-view:not(.doc-mode), #account, #admin, #photos, #faces")]
     .some(el => !el.hidden);
   document.body.classList.toggle("over", over);
   const section = !!openSection();

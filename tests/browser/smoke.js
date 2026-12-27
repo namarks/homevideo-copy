@@ -22,8 +22,9 @@ async function open(browser, login, options = {}) {
   page.setDefaultTimeout(WAIT);
   page.on("pageerror", e => errors.push(`${login}: ${e}`));
   page.on("console", m => {
-    // (A picture or page the login may not see answers 404 on purpose.)
-    if (m.type() === "error" && !/status of 40[134]/.test(m.text())) errors.push(`${login}: ${m.text()}`);
+    // (A picture or page the login may not see answers 404 on purpose. ERR_CACHE_MISS: the
+    // page looks for the lists the browser kept, and `page.route` below turns that off.)
+    if (m.type() === "error" && !/status of 40[134]|ERR_CACHE_MISS/.test(m.text())) errors.push(`${login}: ${m.text()}`);
   });
   await page.goto(base + "/");
   await page.fill("input[name=username]", login);
@@ -131,7 +132,7 @@ async function desktop(browser) {
   await shown(page, "#homepage");
   // With every face named it asks about a video, and Answer opens that very one
   // (not the family questions Help label starts with).
-  await page.route("**/api/people", async r => { const a = await r.fetch(), b = await a.json(); await r.fulfill({ response: a, json: { ...b, unknown: [] } }); });
+  await page.route("**/api/people*", async r => { const a = await r.fetch(), b = await a.json(); await r.fulfill({ response: a, json: { ...b, unknown: [] } }); });
   await page.reload();
   await shown(page, "#homepage .hask-pic");
   const asks = await page.getAttribute("#homepage .hask button", "data-home-label");
@@ -139,7 +140,7 @@ async function desktop(browser) {
   await shown(page, "#labeler .label-frames img");
   const opened = await page.getAttribute("#labeler .label-frames img", "src");
   check(opened.includes(`/${encodeURIComponent(asks)}/`), `Home asked about ${asks}, Help label opened ${opened}`);
-  await page.unroute("**/api/people");
+  await page.unroute("**/api/people*");
   await page.goBack();
   await shown(page, "#homepage");
   await page.reload();
@@ -1496,7 +1497,7 @@ async function desktop(browser) {
   let disc = { id: "m5", title: "The Long Picnic", year: 1950, to_name: 2,
     extras: [extra(1, "Outtakes", "bloopers", true), extra(2, "Extra 1", "more", false), extra(3, "Extra 2", "more", false)] };
   const sent = [];
-  await page.route("**/api/library", async route => {
+  await page.route("**/api/library*", async route => {
     const r = await route.fetch();
     await route.fulfill({ response: r, json: { ...await r.json(), movies: true } });
   });
@@ -1535,7 +1536,7 @@ async function desktop(browser) {
   await shown(page, "#extras");
   await page.click("#extras-close");
   await gone(page, "#extras");
-  for (const path of ["**/api/library", "**/media/still/**", "**/api/media/extras"]) await page.unroute(path);
+  for (const path of ["**/api/library*", "**/media/still/**", "**/api/media/extras"]) await page.unroute(path);
 
   step = "Movies: the posters, a movie's page, the player and Back (made-up answers again)";
   const reel = await page.evaluate(async () => (await (await fetch("/api/library")).json()).scenes[0].id);
@@ -1543,7 +1544,7 @@ async function desktop(browser) {
   const film = { id: "m5", kind: "movie", title: "The Long Picnic", sort_title: "long picnic", year: 1950, runtime: 6120,
     overview: "Two friends and a basket.", genres: ["Comedy"], rating: 7.5, certification: "PG", art: [], file };
   const loud = { ...film, id: "m6", title: "Night Train", sort_title: "night train", file: { ...file, audio: "DTS", playable: false } };
-  await page.route("**/api/library", async route => {
+  await page.route("**/api/library*", async route => {
     const r = await route.fetch();
     await route.fulfill({ response: r, json: { ...await r.json(), movies: true, movies_page: true } });
   });
@@ -1656,13 +1657,13 @@ async function desktop(browser) {
   await page.click("#home-open");
   await gone(page, "#movies");
   await shown(page, "#movies-open");
-  for (const path of ["**/api/library", "**/api/media", "**/api/media/movie/*", "**/api/media/series/*", "**/api/media/*/stream", "**/media/still/**", "**/media/stream/**", "**/media/file/**", "**/api/progress"])
+  for (const path of ["**/api/library*", "**/api/media", "**/api/media/movie/*", "**/api/media/series/*", "**/api/media/*/stream", "**/media/still/**", "**/media/stream/**", "**/media/file/**", "**/api/progress"])
     await page.unroute(path);
 
   step = "Uploads: a disc's folder is chosen, checked, sent in pieces and picked up again (made-up answers)";
   const arrived = [];
   let going = null, breaks = 1;
-  await page.route("**/api/library", async route => {
+  await page.route("**/api/library*", async route => {
     const r = await route.fetch();
     await route.fulfill({ response: r, json: { ...await r.json(), movies: true, movies_page: true, uploads: true } });
   });
@@ -1713,7 +1714,7 @@ async function desktop(browser) {
     files: [{ name: "a.mkv", size: 5e9, part: "episode", season: 3, episodes: [2] }] };
   await shown(page, '.up-item:has-text("Picnic Street (1990)") .up-episodes >> text="S3 E2 · The Wrong Basket"');
   await page.unroute("**/api/uploads/episodes?id=9");
-  for (const path of ["**/api/library", "**/api/uploads/search?*", "**/api/uploads", "**/api/uploads/*/files/*", "**/api/uploads/*/finish"])
+  for (const path of ["**/api/library*", "**/api/uploads/search?*", "**/api/uploads", "**/api/uploads/*/files/*", "**/api/uploads/*/finish"])
     await page.unroute(path);
 
   step = "Discs and requests: where each disc stands, and asking for a title (made-up answers)";
@@ -1722,7 +1723,7 @@ async function desktop(browser) {
     { ...aDisc, id: 1, title: "Night Train", state: "library", item: "m1" }, { ...aDisc, id: 2, title: "The Long Picnic", state: "todo" },
     { ...aDisc, id: 3, title: "Paper Boats", state: "copied" }, { ...aDisc, id: 4, title: "Night Train", state: "copy" }] };
   const sentDiscs = [];
-  await page.route("**/api/library", async route => {
+  await page.route("**/api/library*", async route => {
     const r = await route.fetch();
     await route.fulfill({ response: r, json: { ...await r.json(), movies: true, movies_page: true, requests_new: 2 } });
   });
@@ -1783,7 +1784,7 @@ async function desktop(browser) {
   await gone(page, '[data-dc="pick"]');
   await page.click("#people-open");
   await gone(page, "#discs");
-  for (const path of ["**/api/library", "**/api/discs**", "**/api/requests**"]) await page.unroute(path);
+  for (const path of ["**/api/library*", "**/api/discs**", "**/api/requests**"]) await page.unroute(path);
   await page.goto(base + "/");
   await page.reload();
   await shown(page, "#homepage");
@@ -1798,7 +1799,7 @@ async function desktop(browser) {
   await page.fill("#site-name-form [name=site_contact]", "Pat");
   await Promise.all([page.waitForEvent("load"), page.click("#site-name-form button[type=submit]")]);
   await page.waitForFunction(() => document.title === "Smith Family Library");
-  await page.waitForSelector('#nav-kinds [data-kind-tab]:not([data-kind-tab=""])', { state: "attached" });
+  await page.waitForSelector("#homepage [data-home-decade]", { state: "attached" });
   const words = await page.evaluate(() => [...document.querySelectorAll("#welcome .welcome-text")].map(p => p.textContent).join(" "));
   check(words.includes("the Smith family's home videos") && words.includes("Ask Pat for a new one"),
     "the welcome page does not say the family's name and who to ask: " + words);
@@ -1809,7 +1810,7 @@ async function desktop(browser) {
   await page.fill("#site-name-form [name=site_contact]", "");
   await Promise.all([page.waitForEvent("load"), page.click("#site-name-form button[type=submit]")]);
   await page.waitForFunction(() => document.title === "Family Library");
-  await page.waitForSelector('#nav-kinds [data-kind-tab]:not([data-kind-tab=""])', { state: "attached" });  // the library is in again
+  await page.waitForSelector("#homepage [data-home-decade]", { state: "attached" });  // the library is in again
   await page.click("#admin-close");
 
   step = "Manage: what is shared, and from a number to the library";

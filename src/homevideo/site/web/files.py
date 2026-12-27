@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from ..version import SCRIPTS, static_version
+from ..version import SCRIPTS, page_scripts, static_version
 from .common import CHUNK, STATIC, site_words
 
 
@@ -34,6 +34,11 @@ class Files:
                 body = body.replace(f"__SITE_{mark}__".encode(), html.escape(text).encode())
             # The page names its files by version, so a browser can keep them for
             # good and still never run old code against a new page.
+            # Its scripts import each other, some five deep: named here, they are all
+            # asked for at once instead of one layer after the other.
+            body = body.replace(b"<!-- scripts -->", "\n".join(
+                f'<link rel="modulepreload" href="/static/v/{version}/{f.name}">'
+                for f in page_scripts(STATIC)).encode())
             body = body.replace(b"__SITE_VERSION__", version.encode())
         asked = script if script is not None else \
             parse_qs(urlsplit(self.path).query).get("v", [""])[0]

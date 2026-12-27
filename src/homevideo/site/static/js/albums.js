@@ -3,7 +3,7 @@
 
 import { ALBUMS_OF, FACETS, FAVORITES, KIND_LABELS, keyOf } from "./search.js";
 import { $, esc, state } from "./core.js";
-import { api } from "./session.js";
+import { api, fresh } from "./session.js";
 import { headings, jumpToTime, refresh, showKind } from "./library.js";
 import { isStack, muchOf, secondScans, stackedKeys, stacksOf, topicsOf } from "./stacks.js";
 import { seriesOf } from "./articles.js";
@@ -24,7 +24,7 @@ export default function init() { for (const run of setup) run(); }
 // an address and combines with every other filter and the search.
 export const col = { favorites: new Set(), albums: [], pick: undefined, edit: false, timer: 0 };
 
-function setCollections(r) {
+export function setCollections(r) {
   col.favorites = new Set(r.favorites || []);
   col.albums = r.albums || [];
   ALBUMS_OF.clear();
@@ -33,18 +33,24 @@ function setCollections(r) {
   for (const a of col.albums) for (const k of a.items) put(k, a.title);
 }
 
-/** At the start: the page draws once, with them (none, if they can't be had). */
-export async function fetchCollections() {
-  try { setCollections(await api("/api/collections")); } catch (e) { /* the library works without them */ }
+/** At the start: the page draws once, with them (none, if they can't be had). ``had``:
+ * they are shown already as the browser kept them. Whether there was anything new. */
+export async function fetchCollections(had = false) {
+  try {
+    const r = await fresh("/api/collections", !had);
+    if (r) setCollections(r);
+    return !!r;
+  } catch (e) { return false; /* the library works without them */ }
 }
 
-/** After a change: everything that shows them follows. */
-function collectionsChanged() {
+/** After a change, or once the server's answer replaced what the browser kept: everything
+ * that shows them follows. ``draw``: how the library is drawn again. */
+export function collectionsChanged(draw = refresh) {
   // An album that is gone (deleted, or renamed) is no filter any more.
   const titles = new Set([FAVORITES, ...col.albums.map(a => a.title)]);
   let dropped = false;
   for (const v of [...state.picked.albums]) if (!titles.has(v)) { state.picked.albums.delete(v); dropped = true; }
-  refresh(dropped);
+  draw(dropped);
   paintCollect();
   if (col.pick !== undefined) renderPick();
 }

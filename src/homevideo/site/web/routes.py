@@ -28,7 +28,9 @@ Routes (all but the login page and static files need a signed-in session):
     PATCH /api/admin/users/<name>   admins: {display_name, can_edit, is_admin, disabled, can_watch:
                                     movies and TV shows, in the apps and on the website}
     POST /api/admin/users/<name>/invite  admins: a new one-time welcome link
-    GET  /api/library               every scene as shown, plus comments
+    GET  /api/library               every scene as shown, plus comments. (?as=<login>, here and on
+                                    /api/items, /api/people and /api/collections: the browser may
+                                    keep the answer for that login: ``Plumbing.send_kept``)
     PATCH /api/scenes/<id>          {field: value, ...} edits (null = undo)
     GET  /api/scenes/<id>/history   who changed what
     POST /api/scenes/<id>/comments  {text}
@@ -263,8 +265,8 @@ class Routes:
         if user is None:
             return self.error(401, "sign in first")
         if parts == ["api", "library"]:
-            return self.send_json(self.app.library_payload()
-                                  | self.app.movies_flags(user))
+            return self.send_kept(self.app.library_payload()
+                                  | self.app.movies_flags(user), user)
         if parts == ["api", "changes"]:
             if not user["can_edit"]:
                 return self.error(403, "this login cannot edit")
@@ -284,7 +286,7 @@ class Routes:
                                    for sid, e in self.app.store.current_edits().items()
                                    if self.app.scene_visible(sid)})
         if parts == ["api", "items"]:
-            return self.send_json(self.app.items_payload())
+            return self.send_kept(self.app.items_payload(), user)
         if len(parts) == 5 and parts[:2] == ["api", "items"] and parts[2].isdigit() \
                 and parts[3] == "text" and parts[4].isdigit():
             item = self.app.item_for(int(parts[2]))
@@ -450,7 +452,7 @@ class Routes:
                                        "video": [], "people": [], "off": True})
             return self.send_json(self.app.scene_faces(scene))
         if parts == ["api", "people"]:
-            return self.send_json(self.app.people_with_aliases())
+            return self.send_kept(self.app.people_with_aliases(), user)
         if parts == ["api", "family"]:
             return self.send_json(self.app.family_tree())
         if parts == ["api", "person", "pictures"]:
@@ -496,7 +498,7 @@ class Routes:
                 [w[:100] for w in asked.get("q", [])[:20]], [w[:200] for w in asked.get("with", [])[:20]],
                 literal=asked.get("literal") == ["1"], look=asked.get("look", [""])[0][:200]))
         if parts == ["api", "collections"]:
-            return self.send_json(self.app.collections(user))
+            return self.send_kept(self.app.collections(user), user)
         if parts[:2] == ["api", "uploads"]:
             return self.uploads_get(parts[2:], user)
         if parts == ["api", "deleted"] or parts[:2] == ["media", "deleted"]:
@@ -588,7 +590,9 @@ class Routes:
             token = self.token()
             if token:
                 self.app.store.end_session(token)
-            return self.send_json({"ok": True}, cookie=self.cookie("", 0))
+            # (With it goes what the browser kept: the lists of `send_kept`, and the pictures.)
+            return self.send_json({"ok": True}, cookie=self.cookie("", 0),
+                                  headers={"Clear-Site-Data": '"cache"'})
         if method == "POST" and len(parts) == 3 and parts[:2] == ["api", "invite"]:
             return self.redeem(parts[2])
         user = self.user()

@@ -155,6 +155,24 @@ the photo catalog, `people_payload`. `faces.version()` is the cache key. A
 route must not build these inside a request when it can answer "warming" and
 let the page ask again (`/api/family` does this).
 
+**The page never waits for a list it has seen before.** The library, the photos and
+documents, the people and the albums are large, and slow to list while the server's
+machine is busy. The browser keeps those four answers (`Plumbing.send_kept`): the page
+asks for them by the login they are for (`?as=<login>`), draws at once from what is
+kept, and asks the server for them again in the background, which answers 304 when
+nothing changed (the ETag is of the whole answer, so whatever is added to one is
+covered). What is new is drawn where one was; a video, picture or document that is
+open follows (`followScene`, `followItems`), or closes when it is no longer this
+login's to see. Rules to keep:
+
+- the kept lists are read only after the server has said who is signed in, and
+  signing out clears them (`Clear-Site-Data`);
+- an answer that is not whole yet (`warming`) is not kept;
+- a change made on the page makes a list asked for before it out of date
+  (`changes` in `session.js`), so it is asked for again;
+- a new big list the page starts with goes the same way: `send_kept` in the route,
+  `kept` and `fresh` on the page.
+
 ## The page
 
 The page's code is a folder of browser modules, `static/js`, one file per part
@@ -165,7 +183,7 @@ the rest. Each file says in its first lines what it holds.
 | --- | --- |
 | `search.js` | Pure helpers: reading a search, matching (what nearly fits comes after what fits: `nearly`), `sigOf`, `onThisDay`. No page needed, so the node-run tests in `tests/test_site.py` load it. |
 | `core.js` | What every file shares: `$`, `esc`, `enc` and `state` (library, filters, the open video). |
-| `session.js` | `api` (every request), signing in and out, `start`. |
+| `session.js` | `api` (every request), signing in and out, `start`, and the lists the browser keeps (`kept`, `fresh`). |
 | `library.js`, `events.js` | Loading, filtering, the grid; the search box, filters and keys. |
 | `chapters.js` | Pure: someone's videos and photos as the chapters of their life (by age, else by decade or year), and which pictures stand for each. Loaded by `tests/test_site_chapters.py`. |
 | `moments.js` | Pure: what Home leads with, found in the library itself: this day in past years, trips and big days, a picture for each decade; and what goes with an open video: the same day, the occasion in other years, how old a child was; and the strip of a photo's day. Loaded by `tests/test_site_moments.py`. |

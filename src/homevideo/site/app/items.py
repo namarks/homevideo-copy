@@ -159,15 +159,15 @@ class Items:
         """The item, or None when there is none or this login may not see it."""
         if self.items is None:
             return None
-        item = next((i for i in self.listed_items() if i["id"] == item_id), None)
+        item = next(iter(self.listed_items(item_id)), None)
         return item if item is not None and self.family_item_visible(item) else None
 
-    def listed_items(self) -> list[dict]:
-        """Every item the site serves (`Items.listed`), its People as they read
-        today: each known person under the name they go by now (`Names.named`).
-        The one place the site reads items from."""
+    def listed_items(self, item_id: int | None = None) -> list[dict]:
+        """Every item the site serves (`Items.listed`; ``item_id``: that one only), its
+        People as they read today: each known person under the name they go by now
+        (`Names.named`). The one place the site reads items from."""
         now = self.people_index()["now"]
-        return [self.item_named(i, now) for i in self.items.listed()]
+        return [self.item_named(i, now) for i in self.items.listed(item_id)]
 
     def item_named(self, item: dict, now: dict | None = None) -> dict:
         """An item from the store with its People as they read today."""
@@ -426,18 +426,24 @@ class Items:
             return self.recipe_for(rest)
         return False
 
-    def visible_keys(self, keys) -> list[str]:
+    def visible_keys(self, keys, docs=None) -> list[str]:
         """Those of these items that this login may see (`key_visible`, for many at once:
-        the documents are listed one time, not for each)."""
+        the documents are listed one time, not for each). ``docs``: `document_keys`, for
+        a caller with several lists."""
         keys = [str(k) for k in keys]
-        docs = {f"doc:{i['id']}" for i in self.visible_documents()} if any(k.startswith("doc:") for k in keys) else ()
+        if docs is None:
+            docs = self.document_keys() if any(k.startswith("doc:") for k in keys) else ()
         return [k for k in keys if (k in docs if k.startswith("doc:") else self.key_visible(k))]
 
-    def album_out(self, album: dict, user: dict, names: dict | None = None) -> dict | None:
+    def document_keys(self) -> set[str]:
+        """The keys of the documents this login may see."""
+        return {f"doc:{i['id']}" for i in self.visible_documents()}
+
+    def album_out(self, album: dict, user: dict, names: dict | None = None, docs=None) -> dict | None:
         """The album as this login is sent it: only the items it may see. None when
         there is nothing of it for this login (no item it may see, and not theirs
         to look after): not even its name is sent then."""
-        items = self.visible_keys(album["items"])
+        items = self.visible_keys(album["items"], docs)
         mine = album["created_by"] == user["username"] or bool(user.get("is_admin"))
         if not items and not mine:
             return None
@@ -451,8 +457,9 @@ class Items:
         """GET /api/collections: this login's favourites and the albums, each with
         the keys of the items this login may see."""
         names = {u["username"]: u["display_name"] for u in self.store.users()}
-        albums = [a for a in (self.album_out(x, user, names) for x in self.store.albums()) if a]
-        return {"favorites": self.visible_keys(self.store.favorites(user["username"])), "albums": albums}
+        docs = self.document_keys()  # (once, for all of them)
+        albums = [a for a in (self.album_out(x, user, names, docs) for x in self.store.albums()) if a]
+        return {"favorites": self.visible_keys(self.store.favorites(user["username"]), docs), "albums": albums}
 
     def item_visible(self, item: str) -> bool:
         """A progress item (scene:<id>, or a movie/episode id) this login may see."""

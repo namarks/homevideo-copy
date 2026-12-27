@@ -46,21 +46,23 @@ class Items:
         self._lock = threading.Lock()
         self._keys: dict[str, threading.Lock] = {}
         self._slots = threading.Semaphore(2)
+        self._under: dict[tuple, bool] = {}  # (path, how many roots) -> under_roots(path)
         self._pages: dict[tuple, int] = {}  # (path, sha256, stamp) -> how many pages
 
     def under_roots(self, path) -> bool:
-        p = Path(path)
-        for root in self.roots:
-            try:
-                p.relative_to(root)
-                return True
-            except ValueError:
-                continue
-        return False
+        # (Asked of every file each time the documents are listed: the answer is kept,
+        # since comparing paths part by part was most of the work of a listing.)
+        key = (str(path), len(self.roots))
+        known = self._under.get(key)
+        if known is None:
+            p = Path(path)
+            known = self._under[key] = any(p.is_relative_to(root) for root in self.roots)
+        return known
 
-    def listed(self) -> list[dict]:
-        """The items whose files are all under the item roots (others aren't served)."""
-        return [i for i in self.store.items()
+    def listed(self, item_id: int | None = None) -> list[dict]:
+        """The items whose files are all under the item roots (others aren't served);
+        ``item_id``: of that one only."""
+        return [i for i in self.store.items(item_id)
                 if i["files"] and all(self.under_roots(f["path"]) for f in i["files"])]
 
     def served(self, path) -> Path | None:

@@ -58,7 +58,7 @@ export async function openFaces(id, startT = 0, srcVideo = null, focus = null) {
   $("#faces-left").hidden = true;
   hideOffer();
   // (Who to offer, and their pictures, come with the People list.)
-  if (!pp.list && state.facesOn && state.user.can_edit) {
+  if ((!pp.list || pp.old) && state.facesOn && state.user.can_edit) {
     const session = fx.session;
     (pp.listing || loadPeople(true)).then(() => {
       if (session === fx.session && !$("#faces-pop").hidden && !$("#face-name").value) openFacePop(fx.face);

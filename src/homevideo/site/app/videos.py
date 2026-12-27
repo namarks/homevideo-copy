@@ -234,6 +234,7 @@ class Videos:
         acc = self.access()
         on_faces = self.face_people()
         adds = acc is not None and self.can_add(acc.user)
+        papers = self.visible_documents()
         scenes = []
         for sid, scene in self.visible_scenes():
             shown = self.shown_out(scene, edits.get(sid, {}))
@@ -248,8 +249,8 @@ class Videos:
                 "photos": self.photos_on(), "words": bool(self.store.item_words()),
                 "meaning": self.meaning is not None,
                 "looks": self.looks is not None and self.photos_on(),
-                "texts": bool(self.texts.of(self.visible_documents())),
-                "items": bool(self.visible_items()) or bool(self.visible_recipes()),
+                "texts": bool(self.texts.of(papers)),
+                "items": bool(papers) or bool(self.visible_recipes()),
                 "clip_moves": self.visible_clip_moves(moves),
                 "recuts": self.visible_recuts(recuts)} | (
                     {"sharing": self.sharing()} if acc and acc.admin else {}) | (

@@ -3,11 +3,12 @@
 
 import { itemRow, partialDate } from "./search.js";
 import { $, enc, esc, state } from "./core.js";
-import { api } from "./session.js";
+import { api, fresh } from "./session.js";
 import { cropFace, faceCache } from "./cast.js";
 import { fmtDur, loadItems, refresh, replaceOthers, setPlayList, shortName, showOnly, thumbUrl } from "./library.js";
 import { dateKey } from "./layout.js";
 import { openScene } from "./video.js";
+import { renderHome } from "./home.js";
 import { showItem, syncAddress } from "./address.js";
 import { MONTH_NAMES } from "./help.js";
 import { closeSheet, openSheet } from "./account.js";
@@ -88,7 +89,7 @@ export async function openPeople(who, pid = null) {
   if (who) {
     // One person: their page needs only their own faces. The list (for the
     // name boxes) follows in the background when it isn't loaded yet.
-    if (!pp.list) loadPeople(true).then(fillPeopleNames);
+    if (!pp.list) (pp.listing || loadPeople(true)).then(fillPeopleNames);
     return openPerson(who, false, false, pid);  // (awaited by an address that also names one of their photos)
   }
   await loadPeople();
@@ -131,11 +132,19 @@ function fillPeopleNames() {
 
 export function loadPeople(quiet = false) {
   const p = pp.listing = (async () => {
-    try { pp.list = await api("/api/people"); }
+    // (``pp.old``: the list is the one the browser kept from an earlier visit.)
+    try { pp.list = (await fresh("/api/people", !pp.list)) || pp.list; pp.old = false; }
     catch (e) { if (!quiet) $("#people-body").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
     finally { if (pp.listing === p) pp.listing = null; }
   })();
   return p;
+}
+
+/** The People list as it is now, where there is none yet or only the one the browser
+ * kept: Home and the name suggestions of an open page follow. */
+export function renewPeople() {
+  if ((pp.list && !pp.old) || pp.listing || state.facesOn === false) return;
+  loadPeople(true).then(() => { fillPeopleNames(); if (state.home) renderHome(); });
 }
 
 export function closePeople() {

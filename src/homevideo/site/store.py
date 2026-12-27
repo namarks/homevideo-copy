@@ -2250,26 +2250,32 @@ class Store:
                        " VALUES (?, ?, ?)", (item_id, name, name_key(name)))
         return item_id
 
-    def items(self) -> list[dict]:
-        """Every item with its files and people, oldest date first (undated last).
+    def items(self, item_id: int | None = None) -> list[dict]:
+        """Every item with its files and people, oldest date first (undated last);
+        with ``item_id`` only that one (a page of documents asks for a hundred
+        pictures at once, each of which needs its own item and no other).
         ``people`` are the names as written; ``people_ids`` beside them says who
         each is (as `current_edits` gives it; left out when no name is a known
         person's)."""
         db = self._db()
+
+        def rows(table: str, order: str, column: str = "item_id"):
+            only = "" if item_id is None else f" WHERE {column} = ?"
+            return db.execute(f"SELECT * FROM {table}{only}{order}", () if item_id is None else (item_id,))
         files: dict[int, list] = {}
-        for r in db.execute("SELECT * FROM item_file ORDER BY item_id, n"):
+        for r in rows("item_file", " ORDER BY item_id, n"):
             files.setdefault(r["item_id"], []).append(
                 {"n": r["n"], "path": r["path"], "mime": r["mime"], "bytes": r["bytes"],
                  "sha256": r["sha256"]})
         people: dict[int, list] = {}
         whose: dict[int, list] = {}
-        for r in db.execute("SELECT item_id, name, person_id FROM item_person ORDER BY rowid"):
+        for r in rows("item_person", " ORDER BY rowid"):
             people.setdefault(r["item_id"], []).append(r["name"])
             whose.setdefault(r["item_id"], []).append(r["person_id"])
-        articles = dict(db.execute("SELECT item_id, data FROM article").fetchall())
-        scans = dict(db.execute("SELECT item_id, of_id FROM second_scan").fetchall())
+        articles = {r["item_id"]: r["data"] for r in rows("article", "")}
+        scans = {r["item_id"]: r["of_id"] for r in rows("second_scan", "")}
         out = []
-        for r in db.execute("SELECT * FROM item ORDER BY date IS NULL, date, id"):
+        for r in rows("item", " ORDER BY date IS NULL, date, id", "id"):
             out.append({**{k: r[k] for k in ("id", "kind", "title", "date", "place", "source",
                                              "notes", "username", "created_at")},
                         "approximate": bool(r["approximate"]),
@@ -2285,7 +2291,7 @@ class Store:
         return out
 
     def item(self, item_id: int) -> dict | None:
-        return next((i for i in self.items() if i["id"] == item_id), None)
+        return next(iter(self.items(item_id)), None)
 
     def item_by_sha(self, sha256: str) -> int | None:
         row = self._db().execute("SELECT item_id FROM item_file WHERE sha256 = ?",
