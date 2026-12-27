@@ -98,6 +98,7 @@ let shownTo = null;  // the login this page has shown its library to (start())
 export function showLogin() {
   state.items = [];  // the next login must never see the last one's photos or documents
   $("#app").hidden = true; $("#scene").hidden = true; $("#login").hidden = false;
+  $("#whoami").hidden = true; $("#whoami-list").innerHTML = "";  // (it stands beside the app, and shows the family)
   $("#login-form [name=username]").focus();
 }
 
