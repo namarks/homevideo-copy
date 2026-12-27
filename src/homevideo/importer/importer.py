@@ -721,7 +721,9 @@ def add_subtitles(title: str, look: bool, was: list[str]) -> None:
     ``look``: only say what would go in. ``was``: what this called a track before, when it gets
     another name now."""
     movie = in_library(title)
-    here = lambda folder, stem="*": sorted(p for p in folder.glob(f"{stem}.*") if p.suffix in (".mks", ".sup"))  # noqa: E731
+    # (In the disc's order, as when the movie came in: the first of a language is its main one.)
+    number = lambda p: [int(x) if x.isdecimal() else x for x in re.split(r"([0-9]+)", p.name)]  # noqa: E731
+    here = lambda folder, stem="*": sorted((p for p in folder.glob(f"{stem}.*") if p.suffix in (".mks", ".sup")), key=number)  # noqa: E731
     todo = [(f"m{movie['id']}", Path(movie["movieFile"]["path"]), here(appletv.IMAGE_SUBS_DIR / title))]
     # An extra's pictures are under the name it was sent with; its upload knows what became of it.
     for folder in sorted((appletv.IMAGE_SUBS_DIR / f"{title} extras").glob("*")):
