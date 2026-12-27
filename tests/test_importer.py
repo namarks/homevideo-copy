@@ -443,6 +443,23 @@ def test_a_film_on_a_dvd_keeps_its_own_pictures(tmp_path, clips):
     assert not appletv.film_on_a_dvd(clips["dvd"], dvd | {"r_frame_rate": "30000/1001"}, 70)
 
 
+def test_an_extra_whose_sound_goes_on(tmp_path, lib, clips):
+    """A minute of picture and five of sound isn't a file that was cut off; half of it is."""
+    long, half = tmp_path / "long.mkv", tmp_path / "half.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=60", "-f", "lavfi", "-i", "sine=d=301",
+                    "-c:v", "mpeg2video", "-c:a", "ac3", str(long)], check=True)
+    half.write_bytes(long.read_bytes()[:long.stat().st_size * 9 // 10])
+    assert not importer.reaches_its_end(long, 301) and importer.reaches_its_end(long, 301, sound_will_do=True)
+    uid = send([(clips["movie"], {"part": "movie"}), (long, {"part": "extra", "title": "Long", "row": "more"})])
+    importer.step()
+    assert now(uid)[0] == "added", now(uid)
+    extra = json.loads((lib.folder / "Extras" / "extras.json").read_text())["extras"][0]
+    assert extra["title"] == "Long" and abs(extra["seconds"] - 301) < 1
+    uid = send([(half, {"part": "extra", "title": "Half", "row": "more"})], uid="20260101-120003-abcdef")
+    importer.step()
+    assert now(uid)[0] == "stopped" and "stops partway" in now(uid)[1]["message"]
+
+
 def test_what_is_wrong_with_a_file(lib, clips, monkeypatch):
     def message(uid):
         importer.step()

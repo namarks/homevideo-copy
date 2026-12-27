@@ -164,13 +164,15 @@ def read_back(u: Upload, n: int, done: int, total: int) -> None:
             raise Stop(f"{f['name']} was damaged on the server. Remove this one and send it again.")
 
 
-def reaches_its_end(path: Path, seconds: float) -> bool:
+def reaches_its_end(path: Path, seconds: float, sound_will_do: bool = False) -> bool:
     """Whether there is picture close to where the file says it ends (a copy that was cut
-    off still gives its full length)."""
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals",
-                        f"{max(0.0, seconds - 60):.0f}", "-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0",
+    off still gives its full length). ``sound_will_do``: or sound, which goes on after the
+    picture in some of a disc's extras."""
+    r = subprocess.run(["ffprobe", "-v", "error", *([] if sound_will_do else ["-select_streams", "v:0"]), "-read_intervals",
+                        f"{max(0.0, seconds - 60):.0f}", "-show_entries", "packet=codec_type,pts_time,dts_time", "-of", "csv=p=0",
                         str(path)], capture_output=True, text=True, timeout=900)
-    times = [float(t) for t in re.findall(r"\d+\.\d+", r.stdout)]
+    times = [float(t) for line in r.stdout.splitlines() if line.startswith(("video", "audio"))
+             for t in re.findall(r"\d+\.\d+", line)]
     return bool(times) and max(times) > seconds - max(10.0, seconds * 0.01)
 
 
@@ -188,7 +190,7 @@ def check_file(f: dict, path: Path) -> None:
         raise Stop(f"{f['name']} has no picture in it.")
     if f["part"] != "extra" and seconds < 60:
         raise Stop(f"{f['name']} is only {seconds:.0f} seconds long.")
-    if seconds > 60 and not reaches_its_end(path, seconds):
+    if seconds > 60 and not reaches_its_end(path, seconds, sound_will_do=f["part"] == "extra"):
         raise Stop(f"{f['name']} stops partway, so it wasn't added. Remove this one and send it again "
                    "from the original.")
     found = VIRUSES.scan(path) if VIRUSES else None
