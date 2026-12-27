@@ -112,6 +112,15 @@ def send(files, kind="movie", match=MATCH, uid="20260101-120000-abcdef", sums=Tr
     return uid
 
 
+def file_index(path):
+    """A movie file up to the end of its index, so nothing in the sound or picture can look like a name."""
+    data = path.read_bytes()
+    at = 0
+    while data[at + 4:at + 8] != b"moov":
+        at += int.from_bytes(data[at:at + 4], "big")
+    return data[:at + int.from_bytes(data[at:at + 4], "big")]
+
+
 def now(uid):
     for stage in ("ready", "working", "stopped", "added", "cancelled"):
         if (importer.UPLOADS / stage / uid).exists():
@@ -238,7 +247,7 @@ def test_which_soundtrack_is_which(tmp_path, lib, clips, monkeypatch):
     sound = [s for s in appletv.probe(made)["streams"] if s["codec_type"] == "audio"]
     assert [(s["tags"]["handler_name"], s["tags"]["language"], s["channels"], s["disposition"]["default"], s["disposition"]["comment"]) for s in sound] \
         == [("French 5.1", "fre", 6, 1, 0), ("French stereo", "fre", 2, 0, 0), ("English stereo", "eng", 2, 0, 0), ("Commentary", "eng", 2, 0, 1)]
-    index = made.read_bytes()[:200_000]
+    index = file_index(made)
     for name, times in [(b"public.original-content", 2), (b"public.main-program-content", 3), (b"public.auxiliary-content", 1), (b"tnam", 4), (b"...", 0)]:
         assert index.count(name) == times, name
     # Once more, as for a movie that is in the library: nothing gets lost or named twice.
@@ -247,7 +256,7 @@ def test_which_soundtrack_is_which(tmp_path, lib, clips, monkeypatch):
     assert [p.name for p in made.parent.glob("*")] == [made.name]
     assert lib.movies[0]["movieFile"]["size"] == made.stat().st_size
     sound = [s for s in appletv.probe(made)["streams"] if s["codec_type"] == "audio"]
-    assert [s["tags"]["handler_name"] for s in sound] == names and made.read_bytes()[:200_000].count(b"tagc") == 6
+    assert [s["tags"]["handler_name"] for s in sound] == names and file_index(made).count(b"tagc") == 6
     # With a better name for the commentary; two names for one commentary change nothing.
     before = made.read_bytes()
     with pytest.raises(ValueError, match="2 names"):
