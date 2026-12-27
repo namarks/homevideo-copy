@@ -18,6 +18,7 @@ import { collectIcons } from "./albums.js";
 import { renderHome, saveProgress } from "./home.js";
 import { tapeHasMore } from "./tape.js";
 import { cutWaits } from "./tapecut.js";
+import { growInto, inColour, shrinkTo } from "./motion.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
 // file in page order, so a step may use anything from any file.
@@ -49,6 +50,7 @@ export function openScene(id, push = true) {
   }
   renderInfo();
   sceneSteps();
+  if (changed) growInto(v, v);
 }
 
 /** Where the open video stands in the list it plays through, and what comes before and
@@ -387,6 +389,7 @@ export function closeScene(push = true) {
   if (!state.open) return;
   const v = $("#video");
   saveProgress(true);
+  shrinkTo(v, `[data-open="${CSS.escape(state.open)}"],[data-home-scene="${CSS.escape(state.open)}"]`);
   v.pause(); v.removeAttribute("src"); v.load();
   state.open = null;
   $("#scene").hidden = true;
@@ -436,7 +439,7 @@ export function renderAround(s = state.byId.get(state.open)) {
   const card = (x, row) => {
     const video = itemKind(x) === "video", title = video ? x.title : x.caption || x.title || x.people.map(shortName).join(", ");
     return `<button type="button" class="acard" data-around="${row}" data-id="${esc(x.id)}">
-        <span class="thumb"><img loading="lazy" decoding="async" src="${video ? thumbUrl(x) : `/media/photo/${x.mid}/thumb${coverAt(x)}`}" alt="" data-drop-broken>${video ? `<span class="dur">${fmtDur(x.duration)}</span>` : x.clip ? `<span class="dur">▶ Video</span>` : ""}</span>
+        <span class="thumb"><img loading="lazy" decoding="async" src="${video ? thumbUrl(x) : `/media/photo/${x.mid}/thumb${coverAt(x)}`}" alt=""${inColour(x)} data-drop-broken>${video ? `<span class="dur">${fmtDur(x.duration)}</span>` : x.clip ? `<span class="dur">▶ Video</span>` : ""}</span>
         <b>${esc(title || "Photo")}</b><small class="muted">${esc(aroundRows[row].occasion ? String(x.year) : aroundRows[row].tape ? x.date_label : video ? "Video" : "Photo")}</small></button>`;
   };
   $("#around").innerHTML = aroundRows.map((r, i) => `<section><div class="hsec-h"><h2>${esc(r.title)}</h2>${r.list.length > AROUND_MOST

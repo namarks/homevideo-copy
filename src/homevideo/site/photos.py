@@ -58,6 +58,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import exif
+from .colours import Colours
 from .store import name_key
 
 SIZES = {"thumb": 480, "large": 2048}  # documents and recipes: pages stay readable
@@ -98,6 +99,7 @@ class Photos:
         self.faces = faces
         self.roots = [Path(r) for r in roots]
         self.cache_dir = Path(cache_dir)
+        self.colours = Colours(self.cache_dir / "colours.txt")
         # Where the playback copies of videos are kept (``serve --versions-root``,
         # e.g. a folder on the NAS); None keeps them in the cache, as pictures are.
         self.versions_root = Path(versions_root) if versions_root else None

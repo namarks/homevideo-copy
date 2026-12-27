@@ -38,6 +38,7 @@ import deletedInit from "./deleted.js";
 import explainInit from "./explain.js";
 import tapeInit from "./tape.js";
 import tapecutInit from "./tapecut.js";
+import motionInit from "./motion.js";
 
 // Every file is loaded: now each does its setup, in the order of the page.
 for (const init of [
@@ -45,7 +46,7 @@ for (const init of [
   addressInit, eventsInit, helpInit, accountInit, peopleInit, treeInit,
   photosInit, documentsInit, navInit, captionsInit, albumsInit, homeInit, mapInit, filtersInit,
   extrasInit, moviesInit, showsInit, uploadsInit, discsInit, manageInit, shareInit, mineInit, addInit, deletedInit, explainInit,
-  tapeInit, tapecutInit,
+  tapeInit, tapecutInit, motionInit,
 ]) init();
 
 const welcome = new URLSearchParams(location.hash.slice(1)).get("welcome");
