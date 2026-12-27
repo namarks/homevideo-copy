@@ -679,12 +679,10 @@ async function desktop(browser) {
   await shown(page, "#people-body .pcard.who");
   await page.click("#people-back");
   await shown(page, "#people-body .pgroup");
-  await page.click("#people-close");
   await page.click("#help-open");
   await page.selectOption("#label-focus", "faces");
   await shown(page, "#people-body .pcard.who");
   await gone(page, "#labeler");
-  await page.click("#people-close");
 
   step = "the family tree draws";
   await page.click("#tree-open");
