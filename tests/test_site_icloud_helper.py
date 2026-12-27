@@ -159,7 +159,17 @@ def test_a_file_that_comes_short_is_not_kept_as_whole(tmp_path):
     talk(do="photos", folder=str(talk.folder), apple_id=NAME)
     talk.hear()
     assert talk(next=True)["photo"]["name"] == "IMG_2.MOV"
-    assert talk(get="photo", to=str(tmp_path / "two")) == {"lost": "short"}
+    assert talk(get="photo", to=str(tmp_path / "two")) == {"lost": "size"}
+
+
+def test_odd_photos_do_not_stop_the_others(tmp_path):
+    _signed_in(tmp_path)
+    talk = Talk(tmp_path, "odd")
+    talk(do="photos", folder=str(talk.folder), apple_id=NAME)
+    assert talk.hear()["photo"] == {"id": "M8", "odd": True}
+    named = talk(next=True)["photo"]
+    assert named["id"] == "M9" and named["name"].startswith("Photo ") and named["name"].lower().endswith((".jpg", ".jpeg"))
+    assert talk(next=True)["photo"]["name"] == "IMG_1.HEIC"
 
 
 def test_signing_out(tmp_path):

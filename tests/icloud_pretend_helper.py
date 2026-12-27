@@ -48,6 +48,10 @@ elif plan.get("failed"):
 else:
     say(photos=len(plan["photos"]))
     for photo in plan["photos"]:
+        if photo.get("odd"):
+            say(photo=photo)
+            hear()
+            continue
         parts = {"photo": (root / photo["file"]).read_bytes(),
                  "motion": photo.get("half") and (root / photo["half"]).read_bytes()}
         say(photo={"id": photo["id"], "name": photo["name"], "taken": 1546300800, "size": len(parts["photo"]),
@@ -59,7 +63,7 @@ else:
                 say(lost="away")
                 continue
             data = parts[answer["get"]]
-            Path(answer["to"]).write_bytes(data)
+            Path(answer["to"]).write_bytes(b"x" * len(data) if photo.get("damaged") == answer["get"] else data)
             say(got={"size": len(data), "head": hashlib.sha256(data[:1 << 20]).hexdigest(),
                      "pieces": [[len(data), hashlib.sha256(data).hexdigest()]]})
     say(end=True)

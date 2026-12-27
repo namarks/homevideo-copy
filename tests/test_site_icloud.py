@@ -17,6 +17,7 @@ from test_site import _client, lib  # noqa: F401  (fixture)
 from test_site_added import _add, _jpeg, _movie, _post, _seen, adding  # noqa: F401  (fixture)
 from test_site_visibility import _get, _login, site  # noqa: F401  (fixture)
 
+from homevideo.site import added as added_mod
 from homevideo.site import icloud as icloud_mod
 from homevideo.site.icloud import ICloud, hours, masked
 
@@ -132,7 +133,7 @@ def test_a_sign_in_that_fails_leaves_the_old_one(cloud):
 
 
 @needs_ffmpeg
-def test_photos_arrive_once_and_are_theirs_alone(cloud, tmp_path):
+def test_photos_arrive_once_and_are_theirs_alone(cloud, tmp_path, monkeypatch):
     app, base, root, plan = cloud
     walt, flora = _login(base, "walt"), _login(base, "flora")
     by_hand = _add(walt, base, "sent before.jpg", _jpeg("green"))[1]["key"]
@@ -143,6 +144,7 @@ def test_photos_arrive_once_and_are_theirs_alone(cloud, tmp_path):
               _photo(tmp_path, 4, "IMG_1.mov", movie),
               _photo(tmp_path, 5, "IMG_5.jpg", _jpeg("blue"), lost=True),
               _photo(tmp_path, 6, "IMG_6.jpg", b"no picture at all")]
+    monkeypatch.setattr(icloud_mod, "LOOKS", 1)
     plan(*photos)
     _sign_in(walt, base)
     assert app.icloud.due() == "walt"
@@ -221,7 +223,7 @@ def test_disconnecting_does_not_wait_for_a_copy(cloud, tmp_path):
     _sign_in(walt, base)
     copying = threading.Thread(target=app.icloud.copy, args=("walt",))
     copying.start()
-    while not (app.icloud._now and app.icloud._at_work and "get" in (tmp_path / "heard").read_text()):
+    while not (app.icloud._at_work and "get" in (tmp_path / "heard").read_text()):
         time.sleep(0.05)
     start = time.monotonic()
     plan()
@@ -235,7 +237,129 @@ def test_a_login_that_is_turned_off_leaves_no_sign_in(cloud):
     app, base, _, _ = cloud
     _sign_in(_login(base, "walt"), base)
     app.store.update_user("walt", disabled=True)
-    assert app.icloud.due() is None and not app.icloud.connected("walt")
+    assert app.icloud.due() is None
+    app.icloud.leave_out()
+    assert not app.icloud.connected("walt")
+    # Nor does one that may not have it any more, and couldn't disconnect it.
+    app.store.update_user("walt", disabled=False)
+    _sign_in(_login(base, "walt"), base)
+    app.icloud.logins = set()
+    app.icloud.leave_out()
+    assert not list(app.icloud.root.rglob("session"))
+
+
+@needs_ffmpeg
+def test_nobody_waits_for_somebody_elses_copy(cloud, tmp_path):
+    app, base, _, plan = cloud
+    app.store.update_user("flora", can_edit=True)
+    app.icloud.logins = {"walt", "flora"}
+    walt, flora = _login(base, "walt"), _login(base, "flora")
+    plan(_photo(tmp_path, 1, "IMG_1.jpg", _jpeg(), slow=6))
+    _sign_in(walt, base)
+    copying = threading.Thread(target=app.icloud.copy, args=("walt",))
+    copying.start()
+    while not app.icloud._at_work:
+        time.sleep(0.05)
+    assert _sign_in(flora, base)[1]["done"] and app.icloud.connected("flora")
+    assert _post(flora, f"{base}/api/icloud/disconnect", {})[0] == 200 and copying.is_alive()
+    copying.join(20)
+    assert len(_seen(walt, base)) == 1
+
+
+def test_two_starts_at_once_leave_one(cloud):
+    app, base, _, _ = cloud
+    walt = _login(base, "walt")
+    going = [threading.Thread(target=_post, args=(walt, f"{base}/api/icloud/start",
+                                                  {"apple_id": "walt@example.com", "a": A})) for _ in range(5)]
+    for t in going:
+        t.start()
+    for t in going:
+        t.join(20)
+    assert len(app.icloud._signing) == 1 and len(list(app.icloud.root.glob("*/new-*"))) == 1
+    app.icloud.cancel("walt")
+    assert not list(app.icloud.root.glob("*/new-*"))
+
+
+def test_a_sign_in_nobody_could_end_is_not_left(cloud, monkeypatch):
+    app, base, _, _ = cloud
+    walt = _login(base, "walt")
+
+    def full(*args, **kw):
+        raise OSError("no room")
+    note = app.icloud._note
+    monkeypatch.setattr(app.icloud, "_note", full)
+    assert _sign_in(walt, base)[0] == 503
+    assert not [p for p in app.icloud.root.rglob("*") if p.is_file()]
+    monkeypatch.setattr(app.icloud, "_note", note)
+    (app.icloud._folder("walt") / "session").mkdir()  # (as if the site had stopped just then)
+    app.icloud._clean()
+    assert not list(app.icloud.root.rglob("session"))
+
+
+@needs_ffmpeg
+def test_what_goes_wrong_is_tried_again(cloud, tmp_path, monkeypatch):
+    app, base, root, plan = cloud
+    walt = _login(base, "walt")
+    plan({"id": "0", "odd": True}, _photo(tmp_path, 1, "IMG_1.jpg", _jpeg()))
+    _sign_in(walt, base)
+    # A converter that fails for a moment doesn't put a good photo aside.
+    make = added_mod.pictures.make_jpeg
+    monkeypatch.setattr(added_mod.pictures, "make_jpeg", lambda *a: False)
+    app.icloud.copy("walt")
+    assert _seen(walt, base) == {} and not (root / "walt" / "Other files").exists()
+    monkeypatch.setattr(added_mod.pictures, "make_jpeg", make)
+    app.icloud.copy("walt")
+    me = _get(walt, f"{base}/api/icloud")[1]
+    assert len(_seen(walt, base)) == 1 and (me["kept"], me["missing"], me["whole"]) == (1, 1, True)
+    # Whatever happens, it waits before the next try, and nobody else's turn is lost.
+    monkeypatch.setattr(app.icloud, "_one", lambda *a: 1 / 0)
+    app.icloud._note("walt", whole=False)
+    app.icloud.copy("walt")
+    assert app.icloud.due() is None
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("part", ["photo", "motion"])
+def test_a_file_damaged_on_the_disk_is_not_kept(cloud, tmp_path, part):
+    app, base, root, plan = cloud
+    walt = _login(base, "walt")
+    plan(_photo(tmp_path, 1, "IMG_1.jpg", _jpeg(), half=_movie(tmp_path), damaged=part))
+    _sign_in(walt, base)
+    app.icloud.copy("walt")
+    assert _seen(walt, base) == {} and not [p for p in root.rglob("*") if p.is_file()]
+    assert _get(walt, f"{base}/api/icloud")[1]["missing"] == 1
+
+
+@needs_ffmpeg
+def test_a_shared_still_does_not_start_to_move(cloud, tmp_path):
+    app, base, root, plan = cloud
+    walt = _login(base, "walt")
+    _add(walt, base, "shared.jpg", _jpeg("green"), "family")
+    _add(walt, base, "own.jpg", _jpeg("blue"))
+    movie = _movie(tmp_path)
+    plan(_photo(tmp_path, 1, "IMG_1.jpg", _jpeg("green"), half=movie),
+         _photo(tmp_path, 2, "IMG_2.jpg", _jpeg("blue"), half=movie))
+    _sign_in(walt, base)
+    app.icloud.copy("walt")
+    lives = [Path(p["path"]).name for p in app.photos._build().values() if p.get("live")]
+    assert lives == ["own.jpg"]
+    assert (root / "walt" / "Other files" / "IMG_1_HEVC.MOV").exists()
+
+
+@needs_ffmpeg
+def test_names_that_look_like_a_moving_half(cloud, tmp_path):
+    app, base, _, plan = cloud
+    walt, movie = _login(base, "walt"), _movie(tmp_path)
+    plan(_photo(tmp_path, 1, "IMG_1.jpg", _jpeg("red"), half=movie),
+         _photo(tmp_path, 2, "IMG_1_HEVC.jpg", _jpeg("blue")),
+         _photo(tmp_path, 3, "IMG_1_hevc.png", b"not a picture", half=movie),
+         _photo(tmp_path, 4, "../../IMG_9_HEVC.jpg", _jpeg("green"), half=movie))
+    _sign_in(walt, base)
+    app.icloud.copy("walt")
+    found = {Path(p["path"]).name: Path(p["live"]).name if p.get("live") else None
+             for p in app.photos._build().values() if "family" in p["path"]}
+    assert found == {"IMG_1.jpg": "IMG_1_HEVC.MOV", "IMG_1_HEVC (2).jpg": None,
+                     "-..-IMG_9_HEVC.jpg": "-..-IMG_9_HEVC.MOV"}
 
 
 def test_never_on_the_familys_storage(cloud, tmp_path):

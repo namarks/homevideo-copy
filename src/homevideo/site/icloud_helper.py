@@ -19,7 +19,8 @@ those (static/icloud.js), so the password is never sent here, or to Apple.
 ``{"do": "photos", "folder", "apple_id"}``: every photo of the library, one at a time.
 
     -> {"photos": how many}
-    -> {"photo": {"id", "name", "taken" (seconds), "size", "motion" (its size) | null}}
+    -> {"photo": {"id", "name", "taken" (seconds), "size", "motion" (its size) | null}
+                 | {"id", "odd": true}}  (iCloud says too little of it to fetch it)
          <- {"get": "photo" | "motion", "to": path} -> {"got": {"size", "head", "pieces"}}
                                                        | {"lost": why}
          <- {"next": true}
@@ -46,6 +47,7 @@ import uuid
 PIECE = 8 * 1024 ** 2  # homevideo.site.added's
 HEAD = 1024 ** 2
 TRIES = 3
+SITE = os.getppid()
 
 
 class Failed(Exception):
@@ -97,8 +99,9 @@ def service_class():
             if self.a is None:  # (a daily run: nobody is here to sign in)
                 raise Failed("expired")
             self.session.hooks["response"].append(self.seen)
-            headers = self._get_auth_headers(origin_referer_headers(self.AUTH_ROOT_ENDPOINT))
             for attempt in range(2):
+                # (Anew each time: Apple wants to see again what its refusal came with.)
+                headers = self._get_auth_headers(origin_referer_headers(self.AUTH_ROOT_ENDPOINT))
                 response = self.session.post(
                     f"{self.AUTH_ENDPOINT}/signin/init", headers=headers,
                     data=json.dumps({"a": self.a, "accountName": self.apple_id,
@@ -243,8 +246,12 @@ def fetch(api, photo, version, to: str) -> dict:
             with contextlib.closing(photo.download(api.session, version.url)) as response, \
                     open(to, "wb") as out:
                 for data in response.iter_content(1024 ** 2):
-                    out.write(data)
+                    if os.getppid() != SITE:  # (the site was restarted: its next one asks again)
+                        raise SystemExit(0)
                     size += len(data)
+                    if size > version.size:
+                        break
+                    out.write(data)
                     head.update(data[:first])
                     first -= min(first, len(data))
                     while data:
@@ -259,7 +266,7 @@ def fetch(api, photo, version, to: str) -> dict:
                 pieces.append([inside, piece.hexdigest()])
             if size == version.size:
                 return {"got": {"size": size, "head": head.hexdigest(), "pieces": pieces}}
-            why = "short"
+            why = "size"
         except OSError as exc:
             if exc.errno is not None:  # (this computer's disk, not the network)
                 return {"lost": "disk"}
@@ -276,17 +283,26 @@ def photos(ask: dict) -> None:
         raise Failed("expired")
     say(photos=count(api))
     for photo in api.photos.all:
-        versions = photo.versions
-        parts = {"photo": versions.get(AssetVersionSize.ORIGINAL),
-                 "motion": versions.get(LivePhotoVersionSize.ORIGINAL)}
-        if parts["photo"] is None:
-            continue
-        say(photo={"id": photo.id, "name": photo.filename, "size": parts["photo"].size,
-                   "taken": photo.asset_date.timestamp() if photo.has_asset_date else None,
-                   "motion": parts["motion"] and parts["motion"].size})
+        try:
+            versions = photo.versions
+            parts = {"photo": versions[AssetVersionSize.ORIGINAL],
+                     "motion": versions.get(LivePhotoVersionSize.ORIGINAL)}
+            said = {"id": photo.id, "name": name_of(photo), "size": int(parts["photo"].size),
+                    "taken": photo.asset_date.timestamp() if photo.has_asset_date else None,
+                    "motion": int(parts["motion"].size) if parts["motion"] else None}
+        except Exception:  # (one odd photo is no reason to leave out all that come after it)
+            parts, said = {}, {"id": photo.id, "odd": True}
+        say(photo=said)
         while "get" in (answer := hear()):
             say(**fetch(api, photo, parts[answer["get"]], answer["to"]))
     say(end=True)
+
+
+def name_of(photo) -> str:
+    try:
+        return photo.filename
+    except Exception:  # (a name that can't be read)
+        return f"Photo {hashlib.sha256(photo.id.encode()).hexdigest()[:8]}.{photo.item_type_extension}"
 
 
 def out(ask: dict) -> None:

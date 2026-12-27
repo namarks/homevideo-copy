@@ -457,7 +457,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--icloud-python", type=Path, metavar="FILE",
                    help="the Python that has icloudpd's library (site/icloud-requirements.txt)")
     s.add_argument("--icloud-logins", metavar="LOGIN,...",
-                   help="comma-separated logins that may have it; nobody else sees that it exists")
+                   help="comma-separated logins that may have it; nobody else sees that it exists. "
+                        "The sign-in of one that is taken out is ended and deleted")
     s.add_argument("--icloud-hours", default="9-21", metavar="FROM-TO",
                    help="the hours of the day in which photos are copied (default: %(default)s)")
     s.add_argument("--recipes-root", type=Path, action="append", default=[], metavar="DIR",
@@ -831,7 +832,7 @@ def main(argv: list[str] | None = None) -> int:
             threading.Thread(target=added.keep_tidy, daemon=True).start()
         icloud = None
         if args.icloud_root:
-            if not (added and args.icloud_python and args.icloud_logins):
+            if not (added and args.icloud_python) or args.icloud_logins is None:
                 p.error("--icloud-root needs --family-root, --icloud-python and --icloud-logins")
             from .icloud import ICloud, hours
             try:

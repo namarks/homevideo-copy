@@ -107,6 +107,22 @@ def kind_of(name: str) -> str | None:
             else "document" if ext in DOCUMENT_MIME else None)
 
 
+def _pair(name: str) -> str:
+    """What a picture and its moving half have in common, by name (as `photos.live_key`)."""
+    return os.path.splitext(name)[0].casefold().removesuffix(HALF.casefold())
+
+
+def half_name(picture: Path, ext: str) -> Path:
+    stem = picture.stem[:-len(HALF)] if picture.stem.casefold().endswith(HALF.casefold()) else picture.stem
+    return picture.with_name(f"{stem}{HALF}{ext}")
+
+
+def _whole(path: Path, pieces) -> bool:
+    """Whether the file on the disk is the pieces [[bytes, sha256]] that came, and no more."""
+    with open(path, "rb") as f:
+        return all(hashlib.sha256(f.read(n)).hexdigest() == digest for n, digest in pieces) and not f.read(1)
+
+
 def _sum_of(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -338,7 +354,7 @@ class Added:
                 shutil.rmtree(folder, ignore_errors=True)
 
     def bring(self, username: str, name: str, size: int, modified: float | None, fetch,
-              motion: str | None = None) -> dict:
+              motion: str | None = None, motion_size: int = 0, sure: bool = True) -> dict:
         """A file that this server gets for ``username`` itself (homevideo.site.icloud):
         theirs and private, and otherwise like one they sent. ``fetch(path, "photo")`` puts it
         there and answers {size, head, pieces}, or None when it can't. ``motion``: what the
@@ -346,14 +362,19 @@ class Added:
 
         {key, again} as `finish` says it; {aside: True} for a file that this site can't show
         (a camera's RAW, say): kept all the same, in "Other files" of their folder;
-        {lost: "photo" | "motion"}: nothing is kept, so it is asked for again another time."""
+        {lost: "photo" | "motion" | "look"}: nothing is kept, so it is asked for again another
+        time. ``sure`` False: one that can't be opened is only "look" for now (a converter can
+        fail for a moment too)."""
         shown = file_name(name)
         known = kind_of(shown) in ("image", "video")
+        if self.there() and size + motion_size > shutil.disk_usage(self.root).free - self.min_free:
+            raise Refused("There is no room for this on the server.", 507)
         # (Under a name that `start` takes, so that everything about room and rights is asked there.)
         sent = self.start(username, {"name": shown if known else "file.pdf", "size": size,
                                      "modified": modified, "level": "private"})["id"]
         folder = self.root / SENDING / sent
         half = file_name(motion) if motion and kind_of(shown) == "image" else ""
+        self._write(folder, {**self._about(folder), "brought": True})
         try:
             got = fetch(folder / "data", "photo")
             if not got or got["size"] != size:
@@ -363,7 +384,8 @@ class Added:
             about = {**self._about(folder), "name": shown or "file", "head": got["head"]}
             if half and kind_of(half) == "video":
                 part = fetch(folder / "motion", "motion")
-                if not part:
+                # (Read back here: `finish` does that for the picture.)
+                if not part or part["size"] != motion_size or not _whole(folder / "motion", part["pieces"]):
                     raise Refused("motion")
                 about["motion"] = Path(half).suffix
             self._write(folder, about)
@@ -376,9 +398,13 @@ class Added:
         if known:
             try:
                 return self.finish(username, sent)
-            except Refused as exc:
-                if exc.status != 415:
-                    raise
+            except (Refused, OSError, sqlite3.Error) as exc:
+                if getattr(exc, "status", 0) != 415 or not sure:
+                    with contextlib.suppress(Refused, OSError):
+                        self.cancel(username, sent)  # (one that is in its place already stays: `catch_up`)
+                    if getattr(exc, "status", 0) != 415:
+                        raise
+                    return {"lost": "look"}
         self._aside(username, folder)
         return {"aside": True}
 
@@ -388,16 +414,25 @@ class Added:
         place = self.root / re.sub(r"^\.", "_", username) / OTHER
         place.mkdir(parents=True, exist_ok=True)
         stem, ext = os.path.splitext(about["name"])
-        for n in range(1, 100000):
-            path = place / (f"{stem} ({n}){ext}" if n > 1 else about["name"])
-            if not path.exists():
-                (folder / "data").rename(path)
-                if (folder / "motion").exists():
-                    (folder / "motion").rename(path.with_name(f"{path.stem}{HALF}{about['motion']}"))
-                break
-            if path.stat().st_size == about["size"] and _sum_of(path) == sums:
-                break
+        with self._naming:
+            for n in range(1, 100000):
+                path = place / (f"{stem} ({n}){ext}" if n > 1 else about["name"])
+                half = half_name(path, about["motion"]) if "motion" in about else None
+                if not path.exists() and not (half and half.exists()):
+                    if half and (folder / "motion").exists():
+                        (folder / "motion").rename(half)
+                    (folder / "data").rename(path)
+                    break
+                if not half and path.exists() and path.stat().st_size == about["size"] and _sum_of(path) == sums:
+                    break
         shutil.rmtree(folder, ignore_errors=True)
+
+    def forget_brought(self) -> None:
+        """Files that were on their way when the site stopped: they are fetched again whole."""
+        for folder in (self.root / SENDING).glob("*"):
+            about = self._about(folder)
+            if ID.match(folder.name) and about.get("brought") and "place" not in about:
+                shutil.rmtree(folder, ignore_errors=True)
 
     # ---- deleting ----------------------------------------------------------------
     # A deleted file stays where it is, but nobody sees it on the site any more
@@ -640,15 +675,14 @@ class Added:
             taken = {p.name.casefold() for p in place.iterdir()}
             # A picture and its moving half find each other by name, so no other picture may
             # share a name with a half that is there, nor a new half with a picture.
-            halves = {m[:-len(HALF)] for m in (os.path.splitext(t)[0] for t in taken)
-                      if m.endswith(HALF.lower())}
-            stems = {os.path.splitext(t)[0] for t in taken}
+            halves = {_pair(t) for t in taken if kind_of(t) == "video"
+                      and os.path.splitext(t)[0].endswith(HALF.casefold())}
+            pairs = {_pair(t) for t in taken}
             picture = about["kind"] == "image"
 
             def free(name: str) -> bool:
-                own = os.path.splitext(name.casefold())[0]
-                return not (name.casefold() in taken or (picture and own in halves)
-                            or ("motion" in about and own in stems)
+                return not (name.casefold() in taken or (picture and _pair(name) in halves)
+                            or ("motion" in about and _pair(name) in pairs)
                             or self.store.place_retired(self._place(place / name)))
             n, name = 1, about["name"]
             while not free(name):
@@ -662,7 +696,7 @@ class Added:
     def _half(self, folder: Path, about: dict, key: str | None = None) -> None:
         """The moving half of a Live Photo beside its picture (``key``: of one that was here
         already), listed as hidden: it is only ever seen through the picture, by whoever may
-        see that."""
+        see that. So one that was here and is shared doesn't get it: its owner shared a still."""
         if "motion" not in about:
             return
         if key is None:
@@ -672,27 +706,43 @@ class Added:
             if not files:
                 return
             picture = files[0]
-        half = picture.with_name(f"{picture.stem}{HALF}{about['motion']}")
+            if self._half_of(picture):  # (it has one)
+                return
+            if (self.store.visibility().get(key) or {}).get("level", "private") != "private":
+                return self._spare(about["by"], folder, about)
+        half = half_name(picture, about["motion"])
         if (folder / "motion").exists():
             with self._naming:
-                names = {picture.stem.casefold(), half.stem.casefold()}
-                if key is not None and any(p.stem.casefold() in names and p.name != picture.name
-                                           for p in picture.parent.iterdir()):
-                    return  # (it has one, or another file has its name)
-                (folder / "motion").rename(half)
+                alone = not any(_pair(p.name) == _pair(picture.name) and p.name != picture.name
+                                for p in picture.parent.iterdir())
+                if key is None or alone:
+                    (folder / "motion").rename(half)
+            if key is not None and not alone:  # (another file has its name)
+                return self._spare(about["by"], folder, about)
         elif key is not None or not half.exists():
             return
         # (Also when the site stopped between the two.)
         with self.faces.connect(write=True) as db:
             self.faces.media_id(db, str(half), kind="video", library="Live Photos", hidden=1)
 
+    def _spare(self, username: str, folder: Path, about: dict) -> None:
+        """A moving half that can't be with its picture: kept with their other files."""
+        place = self.root / re.sub(r"^\.", "_", username) / OTHER
+        place.mkdir(parents=True, exist_ok=True)
+        with self._naming:
+            half, n = half_name(place / about["name"], about["motion"]), 1
+            while half.exists():
+                n += 1
+                half = half_name(place / f"{Path(about['name']).stem} ({n}).x", about["motion"])
+            (folder / "motion").rename(half)
+
     def _half_of(self, picture: Path) -> list[Path]:
         with self.faces.connect() as db:
             rows = db.execute("SELECT path FROM media WHERE kind = 'video' AND hidden = 1 AND path LIKE ? ESCAPE '!'",
-                              (re.sub(r"([!%_])", r"!\1", str(picture.with_suffix(""))) + "%",)).fetchall()
+                              (re.sub(r"([!%_])", r"!\1", str(half_name(picture, ""))) + "%",)).fetchall()
         return [Path(r["path"]) for r in rows
                 if pictures.live_key(r["path"]) == pictures.live_key(str(picture))
-                and Path(r["path"]).stem.casefold() == f"{picture.stem}{HALF}".casefold()]
+                and Path(r["path"]).stem.casefold() == half_name(picture, "").name.casefold()]
 
     def _as_photo(self, username: str, sent: str, about: dict, known: str | None) -> str:
         if known:

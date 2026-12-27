@@ -68,8 +68,7 @@ async function look() {
 }
 
 // What the server says next, until there is something for the person to do.
-async function follow(said, name, me, password) {
-  const mine = round;
+async function follow(mine, said, name, me, password) {
   while (mine === round) {
     if (said.id) signing = said.id;
     if (said.done) { signing = ""; await look(); return; }
@@ -77,6 +76,7 @@ async function follow(said, name, me, password) {
     else if (said.need === "proof") {
       const proof = await prove(name, password, me, said.challenge);
       me = password = null;
+      if (mine !== round) return;
       said = await api(`/${signing}`, proof);
     } else if (said.need === "code") {
       busy(false); show("code", said.wrong ? "Those weren't the right numbers. Try again." : said.texted === false ? "Apple couldn't send that text. Try another way." : "");
@@ -97,7 +97,7 @@ async function follow(said, name, me, password) {
 async function next(answer, says) {
   const mine = ++round;
   busy(true, says);
-  try { await follow(await api(`/${signing}`, answer)); } catch (e) { failed(e, mine); }
+  try { await follow(mine, await api(`/${signing}`, answer)); } catch (e) { failed(e, mine); }
 }
 function failed(e, mine) {
   if (mine !== round) return;
@@ -111,12 +111,14 @@ async function signIn() {
   const name = $("name").value.trim(), password = $("secret").value;
   $("secret").value = "";
   if (!name || !password) { show("sign", "Type your email address and your password."); return; }
+  // (Here, and not only on the server: a password typed in the wrong box goes nowhere either.)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(name) || name === password) { show("sign", "Type the email address of your Apple Account in the first box."); return; }
   if (!window.isSecureContext || !crypto.subtle) { show("sign", "Open this site with its https address to sign in."); return; }
   const mine = ++round;
   busy(true, "Asking Apple…");
   try {
     const me = begin();
-    await follow(await api("/start", { apple_id: name, a: sent(me) }), name, me, password);
+    await follow(mine, await api("/start", { apple_id: name, a: sent(me) }), name, me, password);
   } catch (e) { failed(e, mine); }
 }
 async function stop() {

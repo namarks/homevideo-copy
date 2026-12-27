@@ -51,7 +51,10 @@ def asset(n, name, *parts):
                 "masterRef": {"value": {"recordName": f"M{n}"}}, "assetDate": {"value": 1546300800000 + n}}}]
 
 
-LIBRARY = asset(1, "IMG_1.HEIC", ("resOriginal", "p1", "public.heic"),
+ODD = asset(8, "x.jpg", ("resOriginal", "p1", "public.jpeg")) + asset(9, "y.jpg", ("resOriginal", "p1", "public.jpeg"))
+del ODD[0]["fields"]["resOriginalRes"]["value"]["downloadURL"]
+ODD[2]["fields"]["filenameEnc"]["value"] = base64.b64encode(b"caf\xe9.jpg").decode()
+LIBRARY = (ODD if KIND == "odd" else []) + asset(1, "IMG_1.HEIC", ("resOriginal", "p1", "public.heic"),
                 ("resOriginalVidCompl", "m1", "com.apple.quicktime-movie")) \
     + asset(2, "IMG_2.MOV", ("resOriginal", "p2", "com.apple.quicktime-movie"))
 
@@ -63,7 +66,8 @@ def apple(method, url, headers, body):
     if path.endswith("/signin/init"):
         if not now["refused"]:
             now["refused"] = True
-            return 400, {"serviceErrors": [{"code": "-900007"}]}, {}
+            return 400, {"serviceErrors": [{"code": "-900007"}]}, {"scnt": "from the refusal"}
+        assert KIND != "again" or headers.get("scnt") == "from the refusal"
         now["check"] = srp.Verifier(said["accountName"], SALT, KNOWN, base64.b64decode(said["a"]),
                                     hash_alg=srp.SHA256, ng_type=srp.NG_2048)
         return 200, {"salt": base64.b64encode(SALT).decode(), "c": "c", "iteration": ROUNDS, "protocol": "s2k",
