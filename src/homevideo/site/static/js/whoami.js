@@ -51,13 +51,13 @@ export async function askWho(still = () => true) {
 }
 
 /** Home begins with the family of whoever is signed in; ``first``: they have just come in
- * by their welcome link. Asked where that isn't known, once, and only over Home: a link
- * someone was sent opens what it is a link to. */
+ * by their welcome link. Asked where that isn't known, once, and only over Home (the one
+ * place with nothing in its address): a link someone was sent opens what it is a link to. */
 export async function meetFamily(first) {
   const taps = inputs;
   if (state.facesOn === false || !await treeForPeople()) return;
   // (Someone already on their way somewhere is not stopped for it: next time.)
-  if (!state.user.asked_who && taps === inputs && (first || tr.data.me == null) && state.home && living().length) ask();
+  if (!state.user.asked_who && taps === inputs && (first || tr.data.me == null) && !location.hash && living().length) ask();
   if (state.home) renderHome();
 }
 
