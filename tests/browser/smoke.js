@@ -840,8 +840,11 @@ async function desktop(browser) {
   await kind(page, "Photos");
   await shown(page, "main.results .card");
   const before = await page.locator("main.results .card").count();
+  await page.click("#filters-toggle");
   await page.click('.fbtn:has-text("Where")');
   await page.click('.fpop:not([hidden]) >> text=Carmel, California');
+  await page.click("#filters-done");
+  await gone(page, "#fsheet");
   await at(page, /areas=Carmel/, "the photo town filter is not in the address");
   const near = await page.locator("main.results .card").count();
   check(near > 0 && near < before, `the town filter left ${near} of ${before} photos`);
