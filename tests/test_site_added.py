@@ -641,6 +641,11 @@ def test_it_is_said_whether_a_file_knows_when_it_is_from(adding, monkeypatch):
     assert _add(walt, base, "Scan.jpg", _jpeg())[1]["dated"] is False
     assert _add(walt, base, "Letter.txt", b"Dear all")[1]["dated"] is False
     assert _add(walt, base, "Letter 1958-02-11.txt", b"Dear all,")[1]["dated"] is True
+    # (Asked again, when the answer got lost on its way: the same answer.)
+    sent = {r["name"]: r["id"] for r in app.store._db().execute("SELECT name, id FROM added")}
+    said = {name: _post(walt, f"{base}/api/add/{i}/finish") for name, i in sent.items()}
+    assert {name: (code, out["dated"]) for name, (code, out) in said.items()} == {
+        "Scan.jpg": (200, False), "Letter.txt": (200, False), "Letter 1958-02-11.txt": (200, True)}
     real = added_mod.dates_taken
     monkeypatch.setattr(added_mod, "dates_taken", lambda paths, **how: dict.fromkeys(paths, "2019-05-06T10:00:00")
                         if how.get("guess") is False else real(paths, **how))

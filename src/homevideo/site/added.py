@@ -448,15 +448,15 @@ class Added:
         """Everything is here: {key, again: whether they had it already, dated: whether it
         says itself when it is from (a photo that doesn't goes by its file's date, which
         for an old print is when it was scanned)}. Asked twice (an answer got lost), the
-        second one hears the same, but for ``dated``. ``data``: {pieces, level,
-        logins}: the SHA-256 of all the pieces' own (hex, one a line), so that what is
-        here is what this sender has, and who may see it."""
+        second one hears the same. ``data``: {pieces, level, logins}: the SHA-256 of all
+        the pieces' own (hex, one a line), so that what is here is what this sender has,
+        and who may see it."""
         with self._lock(sent):
             known = self.store.added_as(username, sent)
             # (Its folder is the last thing to go: one that is still there means that
             # the site stopped before everyone was told, and that is done again.)
             if known and "place" not in self._about(self.root / SENDING / sent):
-                return {"key": known, "again": False}
+                return {"key": known, "again": False, "dated": self._dated(username, known)}
             folder, about = self._find(username, sent)
             if data and data.get("pieces") is not None:
                 here = "\n".join(digest for _, digest in self._sums(folder))
@@ -481,8 +481,19 @@ class Added:
                 key = (self._as_document if about["kind"] == "document" else self._as_photo)(
                     username, sent, about, known)
                 shutil.rmtree(folder, ignore_errors=True)
-        dated = about.get("dated", True) if about["kind"] != "document" else date_from(about["name"])[0] is not None
-        return {"key": key, "again": False, "dated": dated}
+        return {"key": key, "again": False, "dated": self._dated(username, key, about)}
+
+    def _dated(self, username: str, key: str, about: dict | None = None) -> bool:
+        """Whether an added file says itself when it is from (``about``: what was seen as
+        it came; without it, the file in its place is asked again)."""
+        what, _, num = key.partition(":")
+        if what == "doc":
+            return date_from(self.store.added_names(username).get(key, ""))[0] is not None
+        if about and "dated" in about:
+            return about["dated"]
+        with self.faces.connect() as db:
+            row = db.execute("SELECT path FROM media WHERE id = ?", (int(num),)).fetchone()
+        return bool(row and dates_taken([row["path"]], guess=False).get(row["path"]))
 
     def _read_back(self, folder: Path, about: dict) -> str:
         """The whole file's SHA-256, once every piece on the disk is the one that came."""
