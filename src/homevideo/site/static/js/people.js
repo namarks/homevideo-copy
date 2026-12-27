@@ -14,6 +14,7 @@ import { MONTH_NAMES } from "./help.js";
 import { closeSheet, openSheet } from "./account.js";
 import { familyAlbum, openTree, tr, treeForPeople } from "./tree.js";
 import { closeFilters } from "./filters.js";
+import { syncFinder } from "./finder.js";
 import { personChaptersHtml, personVisControl, personVisMark, photoFace } from "./photos.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
@@ -98,6 +99,14 @@ export async function openPeople(who, pid = null, tab = "named") {
   // A person asked for meanwhile, or People closed: the list must not cover that.
   if (session !== pp.session) return;
   renderPeople();
+}
+
+/** Everyone with these letters in their name, from wherever in People one is. */
+export function findPerson(words) {
+  const there = !pp.who && !pp.want && pp.tab === "named";
+  if (!there) { openPeople(); syncAddress(); }
+  pp.q = words; pp.limit = 120;
+  if (there && pp.list) { renderPeople(); $("#people-body").scrollTop = 0; }
 }
 
 // A birth year beside a name, unless the name says it already ("Oscar Calloway (b. 1920)").
@@ -189,6 +198,7 @@ function nextGroup(after) {
 
 export function renderPeople() {
   const L = pp.list;
+  syncFinder();
   $("#people-back").hidden = pp.tab === "named";
   $("#people-back").textContent = "\u2039 Everyone";
   $("#people-title").textContent = pp.tab === "named" ? "People" : "Faces with no name yet";
@@ -281,7 +291,7 @@ export function renderPeople() {
 // they go by now (and the name alone is asked where the id is nobody's here).
 async function openPerson(who, keepSel = false, quiet = false, pid = null) {
   const session = ++pp.session;
-  if (!quiet) { pp.want = who; pp.wantPid = pid; syncAddress(); }  // (whom, and by which id, is on the way)
+  if (!quiet) { pp.want = who; pp.wantPid = pid; syncAddress(); syncFinder(); }  // (whom, and by which id, is on the way)
   if (!quiet && JSON.stringify(pp.who) !== JSON.stringify(who)) {
     $("#people-body").innerHTML = `<p class="muted ploading">Loading…</p>`;
   }

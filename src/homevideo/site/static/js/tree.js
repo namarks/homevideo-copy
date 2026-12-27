@@ -1106,6 +1106,14 @@ function couplePopFor(fid) {
   if ($("#t-c-kind")) $("#t-c-kind").focus();
 }
 
+/** To whoever's whole name is in this box. */
+export function findInTree(box) {
+  const p = tr.data && tr.data.people.find(q => q.name.toLowerCase() === box.value.trim().toLowerCase());
+  if (!p) return;
+  tr.sel = p.id; focusTree(p.id, true); treePopFor(p.id);
+  box.value = ""; box.blur();
+}
+
 function closeTreePop() {
   $("#tree-pop").hidden = true; $("#tree-pop").innerHTML = "";
   if (tr.redrawLater) {  // faces came while it was open
@@ -1498,12 +1506,7 @@ setup.push(() => {
     if (g) focusTree(g.rep);
     ev.target.blur();  // (the tree's keys work again)
   });
-  $("#tree-find").addEventListener("change", ev => {
-    const p = tr.data && tr.data.people.find(q => q.name.toLowerCase() === ev.target.value.trim().toLowerCase());
-    if (!p) return;
-    tr.sel = p.id; focusTree(p.id, true); treePopFor(p.id);
-    ev.target.value = ""; ev.target.blur();
-  });
+  $("#tree-find").addEventListener("change", ev => findInTree(ev.target));
   $("#tree").addEventListener("change", ev => { if (ev.target.id === "t-rel" || ev.target.id === "t-ch-rel") syncTreePop(); });
   // A partly known date: show the calendar, the month and year, or just the year.
   document.addEventListener("change", ev => {

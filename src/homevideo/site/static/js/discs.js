@@ -8,6 +8,7 @@ import { api } from "./session.js";
 import { closeSheet, openSheet } from "./account.js";
 import { syncAddress } from "./address.js";
 import { closeSections } from "./nav.js";
+import { syncFinder } from "./finder.js";
 import { plural } from "./people.js";
 import { openMovies, openShows } from "./movies.js";
 
@@ -53,7 +54,7 @@ export async function openDiscs() {
 }
 
 function closeDiscs() {
-  dc.session++;
+  dc.session++; dc.q = "";
   closeSheet("#discs");
   $("#discs-body").innerHTML = "";
   syncAddress();
@@ -174,8 +175,17 @@ function requestHtml(r) {
 const inFilter = d => dc.filter === "all" || (dc.filter === "coming" ? d.state === "on_way" || d.state === "copied"
   : dc.filter === "asked" ? !!d.asked : d.state === dc.filter);
 
+/** Whether there are discs to look through (while the list is on its way: yes). */
+export const hasDiscs = () => !dc.data || dc.data.discs.length > 0;
+/** Only the discs with these words. */
+export function findDisc(words) {
+  dc.q = words; dc.open = null; dc.edit = false;
+  if ($("#dc-grid")) renderGrid();
+}
+
 function renderDiscs() {
   const el = $("#dc-discs"), data = dc.data;
+  syncFinder();
   if (!data) { el.innerHTML = `<p class="muted ploading">Loading…</p>`; return; }
   const admin = state.user.is_admin;
   if (!data.discs.length && !admin) { el.innerHTML = ""; return; }
@@ -311,7 +321,7 @@ setup.push(() => {
     else saveDisc(f);
   });
   body.addEventListener("input", ev => {
-    if (ev.target.id === "dc-find") { dc.q = ev.target.value; dc.open = null; dc.edit = false; renderGrid(); }
+    if (ev.target.id === "dc-find") findDisc(ev.target.value);
     else if (ev.target.id === "dc-note") dc.box.note = ev.target.value;
   });
   body.addEventListener("change", ev => {

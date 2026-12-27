@@ -320,7 +320,8 @@ wins, so an import run again keeps the names while the file names stay the same)
 
 Movies on the website (`static/js/movies.js`; menu "Movies and TV", on a phone under More, and a
 tile on Home; Movies, TV shows and Discs and requests are tabs on its pages (`data-watch`, nav.js); addresses `view=movies`, `movie=<id>` and, while something plays, `play=<movie
-or extra id>`): posters, a movie's page (its extras in their rows, its chapters) and a
+or extra id>`; the top bar's box finds what is listed there, as it does on People and Family
+trees: `FINDERS` in finder.js; there is one search box in sight at a time): posters, a movie's page (its extras in their rows, its chapters) and a
 player, from the same `/api/media` answers and files the apps use, and the same
 `/api/progress`. `/api/library` says who has it: `movies_page` is true for admins only
 until one turns on "Show them on the website too" (Manage > Sharing;

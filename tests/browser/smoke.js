@@ -38,6 +38,12 @@ async function open(browser, login, options = {}) {
 
 const shown = (page, sel) => page.waitForSelector(sel, { state: "visible" });
 const gone = (page, sel) => page.waitForSelector(sel, { state: "hidden" });
+// One search box at a time: the top bar's, saying what it finds in the place shown (finder.js).
+async function oneBox(page, says) {
+  const seen = await page.evaluate(() => ["#q", "#find", "#movies-find", "#people-q", "#dc-find", "#tree-find"]
+    .map(id => document.querySelector(id)).filter(el => el && el.getClientRects().length).map(el => el.placeholder).join());
+  check(seen === says, `the search boxes in sight are "${seen}", not "${says}"`);
+}
 function check(ok, what) { if (!ok) throw new Error(what); }
 // What kind of thing: the tabs over the library's page. From anywhere else the menu's
 // Library leads there first ("" = All).
@@ -492,6 +498,25 @@ async function desktop(browser) {
   check(album.slice(1).some(g => g.who.some(([n]) => n === "Meg Stone")), "a cousin is not on their side of the family");
   check(album[album.length - 1].title === "Friends and others" && album[album.length - 1].who.some(([n]) => n === "Clara Baker"), "who is no relative should come last");
   check(!album.some(g => g.who.some(([, says]) => /video|photo|face/.test(says))), "someone's pictures are counted");
+  // The search box finds people here, also from someone's page, and is the library's again after.
+  await oneBox(page, "Find a person");
+  await page.fill("#find", "gilb");
+  await page.waitForFunction(() => document.querySelectorAll("#people-body .pcard").length === 1);
+  await page.click('#people-body .pcard:has-text("Gilbert Elder")');
+  await shown(page, "#people-body .phead h2");
+  await oneBox(page, "Find a person");
+  check(await page.inputValue("#find") === "", "what was looked for stays in the box on someone's page");
+  await page.locator("#find").pressSequentially("clara b");
+  await shown(page, '#people-body .pcard:has-text("Clara Baker")');
+  check(await page.inputValue("#find") === "clara b", "letters get lost on the way from someone's page to everyone");
+  await at(page, /(^#|&)view=people$/, "looking for someone does not lead to everyone");
+  await page.goBack();
+  await shown(page, '#people-body .phead h2:has-text("Gilbert Elder")');
+  await page.click("#home-open");
+  await gone(page, "#people");
+  await oneBox(page, "Search a name, a place or a year");
+  check(await page.inputValue("#q") === "", "a person looked for is in the library's search");
+  await page.click("#people-open");
   await page.click('#people-body .pcard:has-text("Gilbert Elder")');
   await shown(page, "#people-body .phead h2");
   await at(page, /(^#|&)person=Gilbert\+Elder&pid=\d+$/, "a person's page should be person=<name>&pid=<their id>");
@@ -692,6 +717,11 @@ async function desktop(browser) {
   await shown(page, "#tree-canvas .tcard");
   check(await page.locator("#tree-canvas .tcard").count() >= 5, "the tree has too few people");
   await at(page, /(^#|&)tree=/, "the tree is not in the address");
+  await oneBox(page, "Find someone in the tree");
+  await page.fill("#find", "Gilbert Elder");
+  await page.press("#find", "Enter");
+  await at(page, /(^#|&)tree=Gilbert\+Elder/, "the search box does not lead to someone in the tree");
+  await page.click("#tree-me");
 
   step = "a couple's mark: say they divorced, see it on the tree, undo";
   const mark = page.locator("#tree-canvas .tknot").first();
@@ -1743,6 +1773,29 @@ async function desktop(browser) {
   await shown(page, '[data-mv="m5"]');
   // (One place in the menu; the tabs on its pages lead from Movies to TV shows and to Discs and requests.)
   check(await page.locator('#movies-tabs [data-watch="movies"].on').count() === 1, "the tabs do not say Movies is open");
+  // The search box finds movies here, also from a movie's page, and shows under TV shows.
+  await oneBox(page, "Find a movie");
+  await page.fill("#find", "zz");
+  await shown(page, '#movies-body :text("No movie by that name.")');
+  await page.fill("#find", "night");
+  await page.click('[data-mv="m5"]');
+  await shown(page, '#movies .mv-about h1:has-text("Night Train")');
+  await oneBox(page, "Find a movie");
+  check(await page.inputValue("#find") === "", "what was looked for stays in the box on a movie's page");
+  await page.locator("#find").pressSequentially("nig");
+  await shown(page, '[data-mv="m5"]');
+  check(await page.inputValue("#find") === "nig", "letters get lost on the way from a movie's page to all of them");
+  await at(page, /(^#|&)view=movies$/, "looking for a movie does not lead to all of them");
+  await page.goBack();
+  await shown(page, '#movies .mv-about h1:has-text("Night Train")');
+  await page.goBack();
+  await shown(page, '[data-mv="m5"]');
+  await page.click('#movies-tabs [data-watch="shows"]');
+  await shown(page, '[data-mv="s7"]');
+  await oneBox(page, "Find a show");
+  check(await page.inputValue("#find") === "", "a movie looked for is looked for in the shows too");
+  await page.click('#movies-tabs [data-watch="movies"]');
+  await shown(page, '[data-mv="m5"]');
   // (On a phone all three are in reach, with the search under them.)
   const roomy = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 800 });
@@ -1916,7 +1969,8 @@ async function desktop(browser) {
   check(await page.inputValue("[data-dc-form] [name=note]") === "scratched" && await page.inputValue("[data-dc-search] [name=q]") === "lan",
     "a late answer wipes what was being typed");
   await page.click('.dc-more [data-dc="shut"]');
-  await page.fill("#dc-find", "paper 1950");
+  await oneBox(page, "Find a disc");
+  await page.fill("#find", "paper 1950");
   await page.waitForFunction(() => document.querySelectorAll(".dc-disc").length === 1);
   await page.fill("[data-dc-search] [name=q]", "lantern");
   await page.press("[data-dc-search] [name=q]", "Enter");

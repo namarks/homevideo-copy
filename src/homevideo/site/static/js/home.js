@@ -17,6 +17,7 @@ import { secondScans } from "./stacks.js";
 import { countWords, notInTitle } from "./layout.js";
 import { ownerName, sharedWithMe } from "./owners.js";
 import { inColour } from "./motion.js";
+import { syncFinder } from "./finder.js";
 import { coversOf, decadesOf, leadsOf, listOf, memoryOf, outings, spanLabel } from "./moments.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
@@ -351,6 +352,7 @@ export function markPlace() {
 export function syncNav() {
   markPlace();
   markTabs();
+  syncFinder();
   // Anything else open on top (a video, a photo, Account...) hides the bottom bar; a
   // document leaves room for it.
   const over = [...document.querySelectorAll("#scene, #tape, #photo-view:not(.doc-mode), #account, #admin, #photos, #faces")]
