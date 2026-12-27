@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>iCloud photos</title>
+<link rel="stylesheet" href="/static/icloud.css">
+<script type="module" src="/static/icloud.js"></script>
+</head>
+<body>
+<!-- A page of its own, with nothing on it but this (site/web/icloud.py says why). It is
+     this site's page and says so: it must never look like one of Apple's. -->
+<main>
+  <p><a href="/">Back to the family site</a></p>
+  <p id="wait" role="status">Looking…</p>
+  <p id="fault" role="alert" hidden></p>
+
+  <section id="off" hidden>
+    <h1>Have your iCloud photos copied here every day</h1>
+    <p>You sign in to iCloud once. From then on the family's server copies your new photos and videos by itself. They are private.</p>
+    <h2>Before you decide</h2>
+    <ul>
+      <li><b>It opens more than photos:</b> Apple has no sign-in for photos only. The one that is kept here could also open your mail, files, notes and contacts in iCloud. This server only ever asks for your photos.</li>
+      <li><b>Who could use it:</b> <span id="who">whoever looks after the server</span>. Your copied photos can be seen by you and them. Only do this if you would trust them with your iCloud.</li>
+      <li><b>Your password stays on this device:</b> this page works out the proof that Apple asks for, and only the proof is sent. This site never gets your password.</li>
+      <li><b>Nothing changes in your iCloud:</b> photos are copied, never changed or deleted. Photos in Hidden and in a shared library are not copied.</li>
+      <li><b>You sign in again now and then:</b> Apple ends it after about two months. You can end it here at any time.</li>
+    </ul>
+    <p>Rather not? <a href="/#view=add">Add photos yourself</a>, with no sign-in to iCloud.</p>
+    <button type="button" id="go" class="main">I understand, sign in</button>
+  </section>
+
+  <section id="sign" hidden>
+    <h1>Sign in to iCloud</h1>
+    <p>This is the family site's page, not Apple's. Apple will tell your iPhone and email you that someone signed in from a Mac: that is this. If your browser offers to save the password, say no.</p>
+    <div id="sign-form" role="group">
+      <label>Email of your Apple Account<input id="name" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="email"></label>
+      <label>Its password<input id="secret" type="password" autocomplete="off"></label>
+      <button type="button" id="sign-go" class="main">Sign in</button>
+      <button type="button" class="stop">Not now</button>
+    </div>
+  </section>
+
+  <section id="code" hidden>
+    <h1>Type the code from Apple</h1>
+    <p id="code-says">Your iPhone, iPad or Mac shows six numbers. Allow it there first if it asks.</p>
+    <label>Six numbers<input id="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+    <button type="button" id="code-go" class="main">Continue</button>
+    <div id="phones"></div>
+    <button type="button" class="stop">Stop</button>
+  </section>
+
+  <section id="approve" hidden>
+    <h1>Allow it on your iPhone</h1>
+    <p>Your account has Advanced Data Protection. Your iPhone asks whether iCloud on the web may open your data. Allow it there, and keep this page open.</p>
+    <button type="button" class="stop">Stop</button>
+  </section>
+
+  <section id="on" hidden>
+    <h1 id="on-title"></h1>
+    <p id="on-says"></p>
+    <p id="on-more"></p>
+    <p><a href="/">See them on the family site</a></p>
+    <button type="button" id="renew" class="main" hidden>Sign in again</button>
+    <button type="button" id="end">Disconnect</button>
+    <div id="sure" hidden>
+      <p><b>Disconnect iCloud?</b> The sign-in is deleted from the server and no new photos are copied. The ones that are here stay, and are still yours.</p>
+      <button type="button" id="end-yes" class="main">Yes, disconnect</button>
+      <button type="button" id="end-no">No, keep it</button>
+    </div>
+  </section>
+
+  <section id="gone" hidden>
+    <h1>Disconnected</h1>
+    <p id="gone-says"></p>
+  </section>
+</main>
+</body>
+</html>

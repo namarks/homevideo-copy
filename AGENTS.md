@@ -364,6 +364,27 @@ trial for logins that may add: it says how much arrived and its SHA-256, and kee
 nothing. iOS first asks `OPTIONS` whether a file can carry on where it stopped; the
 answer is 501 (no), and it sends it again from the start.
 
+A daily copy of someone's iCloud photos (`site/icloud.py`, `serve --icloud-root DIR
+--icloud-python PYTHON --icloud-logins LOGIN,...`; page `/icloud`): off until a login is named
+there, and invisible to every other login. Apple has no sign-in for photos only: what is kept
+opens that person's whole iCloud on the web. So, and a change must keep to all of it:
+the password never reaches the server (Apple's sign-in, SRP, takes two proofs made with it,
+which `static/srp.js` works out in the person's browser; a request that carries a password is a
+fault); `/icloud` is a page of its own that loads only `icloud.js` and `srp.js` under the
+strictest rules (`web/icloud.py`), shows nothing anyone typed on the site, and says that it is
+not Apple's; the sign-in is kept in DIR, which is on the site's own computer, for its user only,
+in no backup, log, answer or tracked file; only `icloud_helper.py` touches it, a separate
+program in a Python of its own (`site/icloud-requirements.txt`, pinned by hash) that can sign
+in, list, fetch and sign out, and nothing that changes an iCloud; "Disconnect" signs out at
+Apple and deletes it, and so does turning the login off. Copies are made by a thread of the site, one
+at a time for everybody, within `--icloud-hours`, and go through `Added.bring`: private, the
+owner's, checked against the sums made while they arrived, and not kept twice when the same
+file came another way. `seen.db` says what came already by iCloud's own number, so what somebody deletes
+here doesn't come back. Files the site can't show go to "Other files" in their folder. The
+moving half of a Live Photo is `IMG_1_HEVC.MOV` beside `IMG_1.HEIC`, a hidden row like the
+imported ones, and `Added._put` keeps any other picture from having that name. A sign-in that
+ran out is said on that person's Home and on the keeper's.
+
 Uploads (`site/uploads.py`, `serve --uploads-root DIR`; "Add movies and TV" under your name, address
 `view=uploads`; admins only): movies and TV sent to the library from a browser or another
 program (Slipcase uses the same `/api/uploads`). A file goes up in pieces (`POST

@@ -2720,6 +2720,43 @@ async function firstVisit(browser) {
   await context.close();
 }
 
+// Signing in to iCloud: a page of its own, and the password never leaves it.
+async function icloudPage(browser) {
+  step = "iCloud: its own page";
+  const page = await open(browser, "walt"), context = page.context(), said = [];
+  await page.click("#add-open");
+  await page.click('#add-body a[href="/icloud"]');
+  await shown(page, "#off");
+  page.on("request", r => said.push(`${r.url()} ${r.postData() || ""}`));
+  const secret = "my-apple-password-1";
+  await page.click("#go");
+  await page.fill("#name", "walt@example.com");
+  await page.fill("#secret", secret);
+  await page.click("#sign-go");
+  step = "iCloud: the code";
+  await shown(page, "#code");
+  check(await page.inputValue("#secret") === "", "the password stays in its box");
+  await page.fill("#digits", "111 111");
+  await page.click("#code-go");
+  await shown(page, "#fault");
+  await page.fill("#digits", "123456");
+  await page.click("#code-go");
+  await shown(page, "#on");
+  check(/w•••@example.com/.test(await page.textContent("#on-more")), "it does not say which account");
+  const told = said.join("\n");
+  check(/"m1"/.test(told) && !told.includes(secret) && !told.includes(encodeURIComponent(secret))
+    && !told.includes(Buffer.from(secret).toString("base64")), "the password was sent somewhere");
+  step = "iCloud: disconnecting";
+  await page.reload();
+  await shown(page, "#on");
+  await page.click("#end");
+  await page.click("#end-yes");
+  await shown(page, "#gone");
+  await page.reload();
+  await shown(page, "#off");
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch(process.env.SITE_BROWSER_PATH
     ? { executablePath: process.env.SITE_BROWSER_PATH } : {});
@@ -2731,6 +2768,7 @@ async function firstVisit(browser) {
     await ownThings(browser);
     await addThings(browser);
     await firstVisit(browser);
+    await icloudPage(browser);
     step = "no errors on any page";
     check(!errors.length, errors.join("\n"));
     console.log("smoke test passed");

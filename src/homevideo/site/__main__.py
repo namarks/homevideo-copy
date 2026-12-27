@@ -450,6 +450,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--family-backed-up", action="store_true",
                    help="there is a second copy of --family-root somewhere: Add stops "
                         "telling people to keep their own")
+    s.add_argument("--icloud-root", type=Path, metavar="DIR",
+                   help="folder on this computer (not on shared storage) for the iCloud sign-ins of "
+                        "who has their photos copied every day (homevideo.site.icloud). Needs "
+                        "--family-root, --icloud-python and --icloud-logins; off without it")
+    s.add_argument("--icloud-python", type=Path, metavar="FILE",
+                   help="the Python that has icloudpd's library (site/icloud-requirements.txt)")
+    s.add_argument("--icloud-logins", metavar="LOGIN,...",
+                   help="comma-separated logins that may have it; nobody else sees that it exists. "
+                        "The sign-in of one that is taken out is ended and deleted")
+    s.add_argument("--icloud-hours", default="9-21", metavar="FROM-TO",
+                   help="the hours of the day in which photos are copied (default: %(default)s)")
     s.add_argument("--recipes-root", type=Path, action="append", default=[], metavar="DIR",
                    help="folder of recipe folders (python -m homevideo.recipes); read only. "
                         "A recipe with no rule is for admins only")
@@ -819,6 +830,18 @@ def main(argv: list[str] | None = None) -> int:
             added = Added(family[0], store, faces, photos, backed_up=args.family_backed_up,
                           logins=first, items=items)
             threading.Thread(target=added.keep_tidy, daemon=True).start()
+        icloud = None
+        if args.icloud_root:
+            if not (added and args.icloud_python) or args.icloud_logins is None:
+                p.error("--icloud-root needs --family-root, --icloud-python and --icloud-logins")
+            from .icloud import ICloud, hours
+            try:
+                icloud = ICloud(args.icloud_root, args.icloud_python, added,
+                                {n.strip().lower() for n in args.icloud_logins.split(",") if n.strip()},
+                                hours(args.icloud_hours))
+            except ValueError as exc:
+                p.error(str(exc))
+            threading.Thread(target=icloud.keep_copying, daemon=True).start()
         recipes = None
         if args.recipes_root:
             from .recipes import Recipes
@@ -854,7 +877,7 @@ def main(argv: list[str] | None = None) -> int:
                   faces=faces, faces_root=args.faces_root, questions=args.questions,
                   media=media, media_logins=logins, photos=photos, items=items,
                   recipes=recipes, titles=titles, tiles=tiles, uploads=uploads,
-                  added=added, meaning=meaning, looks=looks),
+                  added=added, meaning=meaning, looks=looks, icloud=icloud),
               args.host, args.port)
         return 0
     if args.command == "user" and args.no_password:

@@ -64,7 +64,7 @@ class App(Viewer, Videos, Recuts, Changes, Photos, Items, Uploading, Discs, Serv
                  questions: Path | None = None, media=None,
                  media_logins: set[str] | None = None, photos=None, items=None,
                  recipes=None, titles=None, tiles=None, uploads=None, added=None,
-                 meaning=None, looks=None):
+                 meaning=None, looks=None, icloud=None):
         self.library = library
         # Map pictures for the library's map (homevideo.site.maptiles), with
         # serve --map-tiles; None: no map pictures (the map still shows its points).
@@ -104,6 +104,8 @@ class App(Viewer, Videos, Recuts, Changes, Photos, Items, Uploading, Discs, Serv
         # What anyone in the family adds, theirs alone (homevideo.site.added), with serve
         # --family-root.
         self.added = added
+        # Daily copies of someone's iCloud photos (homevideo.site.icloud), with serve --icloud-root.
+        self.icloud = icloud
         self._asking = Asking()  # (homevideo.site.status)
         self.questions_file = Path(questions) if questions else None
         # Faces live in their own database (homevideo.faces); stills are stored

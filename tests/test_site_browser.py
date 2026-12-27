@@ -9,13 +9,14 @@ The steps are in tests/browser/smoke.js.
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 import pytest
 
 from conftest import needs_ffmpeg
-from homevideo.site import demo
+from homevideo.site import demo, icloud
 from homevideo.site.server import SiteServer, make_handler
 
 SMOKE = Path(__file__).parent / "browser" / "smoke.js"
@@ -75,7 +76,7 @@ class Looks:
         return [(i, 5.0) for i in sorted(self.photos.catalog())] if "kite" in text else []
 
 
-def test_site_in_a_browser(tmp_path):
+def test_site_in_a_browser(tmp_path, monkeypatch):
     missing = _playwright()
     if missing:
         if os.environ.get("SITE_BROWSER_REQUIRED") == "1":
@@ -84,6 +85,11 @@ def test_site_in_a_browser(tmp_path):
     app = demo.demo_app(demo.build(tmp_path / "demo"))
     app.meaning = Meaning()
     app.looks = Looks(app.photos)
+    # Someone signs in to iCloud there too, with a pretend Apple behind it.
+    shutil.copy(Path(__file__).with_name("icloud_pretend_helper.py"), tmp_path / "helper.py")
+    (tmp_path / "pretend.json").write_text('{"photos": [], "again": true}')
+    monkeypatch.setattr(icloud, "HELPER", tmp_path / "helper.py")
+    app.icloud = icloud.ICloud(tmp_path / "signins", Path(sys.executable), app.added, {"walt"})
     httpd = SiteServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
