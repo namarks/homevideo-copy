@@ -57,6 +57,11 @@ def serve(app: App, host: str, port: int) -> None:
                 print(f"photo warm-up skipped: {e}", flush=True)
         if app.meaning is not None:
             app.follow_meaning()
+        if app.photos is not None:
+            try:
+                app.photos.colours.fill(app.photos)
+            except Exception as e:
+                print(f"photo colours skipped: {e}", flush=True)
     threading.Thread(target=warm, daemon=True).start()
     print(f"family video site on http://{host}:{port} ({len(app.library.scenes)} scenes)",
           flush=True)

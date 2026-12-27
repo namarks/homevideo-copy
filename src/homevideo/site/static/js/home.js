@@ -15,6 +15,7 @@ import { albumRows, showAlbum } from "./albums.js";
 import { secondScans } from "./stacks.js";
 import { countWords, notInTitle } from "./layout.js";
 import { ownerName, sharedWithMe } from "./owners.js";
+import { inColour } from "./motion.js";
 import { coversOf, decadesOf, leadsOf, listOf, memoryOf, outings, spanLabel } from "./moments.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
@@ -65,7 +66,7 @@ const homeRows = {};  // row name -> the items in it, for stepping through in th
 function picOf(x, size = "thumb") {
   return itemKind(x) === "video" ? thumbUrl(x) : `/media/photo/${x.mid}/${size}${coverAt(x)}`;
 }
-const picture = (x, size) => `<img loading="lazy" decoding="async" src="${picOf(x, size)}" alt="" data-drop-broken>`;
+const picture = (x, size) => `<img loading="lazy" decoding="async" src="${picOf(x, size)}" alt=""${inColour(x)} data-drop-broken>`;
 
 // What Home opens on: one large picture to play or look through, from this day in past years
 // (or the days around it; from any time when nothing is). Nothing for an empty library.
@@ -94,7 +95,7 @@ function heroHtml(all, today) {
   const play = video ? (row.length > 1 ? "Play the day" : "Play") : row.length > 1 ? `Look at the ${countWords(row)}` : "Open the photo";
   const src = picOf(x, "large"), tall = !video && !(x.w > x.h);
   return `<section class="hero${tall ? " tall" : ""}" data-home-row="hero" aria-label="${esc(when)}">
-      ${tall ? `<img class="hero-back" src="${src}" alt="" data-drop-broken>` : ""}<img class="hero-pic" src="${src}" alt="" fetchpriority="high" data-drop-broken>
+      ${tall ? `<img class="hero-back" src="${src}" alt="" data-drop-broken>` : ""}<img class="hero-pic" src="${src}" alt="" fetchpriority="high"${inColour(x)} data-drop-broken>
       <a class="hero-all" href="#${video ? "scene" : "item"}=${enc(x.id)}" ${go} data-play tabindex="-1" aria-hidden="true"></a>
       <div class="hero-cap"><small>${esc(when)}</small><h2>${esc(title.charAt(0).toUpperCase() + title.slice(1))}</h2>
         <div class="hero-do"><button type="button" class="hero-go" ${go} data-play>${video ? `<i aria-hidden="true">▶</i>` : ""}${esc(play)}</button>${onDay > 1

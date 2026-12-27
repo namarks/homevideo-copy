@@ -52,6 +52,9 @@ class Items:
                        "people": list(dict.fromkeys(
                            f["name"] for f in p["faces"] if f["name"] and (admin or f["locked"])))}
                 row["people_ids"] = self.person_ids(row["people"], who)
+                colour = self.photos.colours.get(p["id"])
+                if colour:
+                    row["c"] = colour
                 if p.get("live"):
                     row["live"] = True
                 if p.get("clip"):

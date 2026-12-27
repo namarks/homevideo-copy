@@ -58,6 +58,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import exif
+from .colours import Colours, colour_of
 from .store import name_key
 
 SIZES = {"thumb": 480, "large": 2048}  # documents and recipes: pages stay readable
@@ -98,6 +99,7 @@ class Photos:
         self.faces = faces
         self.roots = [Path(r) for r in roots]
         self.cache_dir = Path(cache_dir)
+        self.colours = Colours(self.cache_dir / "colours.txt")
         # Where the playback copies of videos are kept (``serve --versions-root``,
         # e.g. a folder on the NAS); None keeps them in the cache, as pictures are.
         self.versions_root = Path(versions_root) if versions_root else None
@@ -327,6 +329,7 @@ class Photos:
                 path.unlink()
         for key in [k for k in list(self._made) if k[0] == media_id]:
             self._made.pop(key, None)
+        self.colours.forget(media_id)
 
     def refresh_faces(self, media_ids) -> None:
         """Read these photos' faces again into the catalog in use, right after a
@@ -524,6 +527,8 @@ class Photos:
                     self._covers(photo).unlink(missing_ok=True)
                 return None
         self._made[made] = out
+        if size == "thumb" and (colour := colour_of(out)):
+            self.colours.note({photo["id"]: colour})
         return out
 
     def live_clip(self, photo: dict) -> Path | None:

@@ -859,8 +859,42 @@ async function desktop(browser) {
     return Math.abs(box.width / box.height - r) < 0.03;
   })), "a photo's tile is not in the photo's own shape");
   check(await page.inputValue("#sort") === "new", "photos should open with the newest first");
+
+  step = "a photo grows from its tile, and its place has its own colour before it is there";
+  // (The server has noted the colours of the thumbnails it has made by now.)
+  await page.waitForFunction(async () => (await (await fetch("/api/items", { cache: "no-store" })).json()).items.filter(i => i.c).length > 5);
+  await page.reload();
+  await shown(page, "#grid .tile");
+  check(await page.evaluate(() => {
+    const with_ = [...document.querySelectorAll("#grid .tile img[data-c]")];
+    return with_.length > 5 && with_.every(i => i.style.backgroundColor);
+  }), "a photo's place has no colour of its own");
+  const flies = () => page.evaluate(() => new Promise(done => {
+    new MutationObserver((list, me) => { if (list.some(m => [...m.addedNodes].some(n => n.className === "fly"))) { me.disconnect(); done(true); } }).observe(document.body, { childList: true });
+    setTimeout(() => done(false), 3000);
+  }));
+  let flew = flies();
+  await page.locator("#grid .tile:not([data-at])").first().click();
+  check(await flew, "a photo does not grow from its tile");
+  await shown(page, "#pv-img");
+  await page.waitForFunction(() => !document.querySelector(".fly") && getComputedStyle(document.querySelector("#pv-img")).opacity === "1");
+  flew = flies();
+  await page.click("#pv-close");
+  check(await flew, "a photo does not go back to its tile");
+  await gone(page, "#photo-view");
+  await page.waitForFunction(() => !document.querySelector(".fly"));
   await kind(page, "Videos");
   check(await page.inputValue("#sort") === "old", "videos should open from the beginning");
+  // (From Next up too, though its row is drawn afresh as the next video opens.)
+  await page.click("main.results .card[data-open]");
+  await shown(page, "#nu-list [data-next]");
+  await page.waitForFunction(() => { const i = document.querySelector("#nu-list [data-next] img"); return i && i.naturalWidth && !document.querySelector(".fly"); });
+  flew = flies();
+  await page.click("#nu-list [data-next]");
+  check(await flew, "a video does not grow from Next up");
+  await page.click("#scene-close");
+  await gone(page, "#scene");
+  await kind(page, "Videos");
   await shown(page, "#rail [data-jump]");
   const last = page.locator("#rail [data-jump]").last();
   const to = await last.getAttribute("data-jump");

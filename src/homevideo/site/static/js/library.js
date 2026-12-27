@@ -21,6 +21,7 @@ import { applyHome } from "./home.js";
 import { mp, renderMap } from "./map.js";
 import { spanLabel } from "./moments.js";
 import { renderSheet } from "./filters.js";
+import { inColour } from "./motion.js";
 import { paintPicks, picking, renderShareBar } from "./share.js";
 import { sharingChanged } from "./manage.js";
 import { setCircle } from "./owners.js";
@@ -620,7 +621,7 @@ function tile(s) {
   const hit = deepHit(s), says = !!(s.caption || hit);
   const words = [s.clip ? "Video" : "Photo", s.caption || s.title, s.people.join(", "), s.area, s.date_label].filter(Boolean).join(", ");
   return `<a class="card item-card tile${says ? " says" : ""}" href="#" data-open-item="${esc(s.id)}"${s.clip && hit && hit.at ? ` data-at="${hit.at}"` : ""} data-r="${ratioOf(s)}" aria-label="${esc(words)}">
-      <div class="thumb"><img loading="lazy" decoding="async" src="/media/photo/${s.mid}/thumb${coverAt(s)}" alt="" data-drop-broken>${s.clip ? `<span class="kind-tag">▶ Video</span>` : ""}${favMark(s)}${visBadge(s, true)}</div>
+      <div class="thumb"><img loading="lazy" decoding="async" src="/media/photo/${s.mid}/thumb${coverAt(s)}" alt=""${inColour(s)} data-drop-broken>${s.clip ? `<span class="kind-tag">▶ Video</span>` : ""}${favMark(s)}${visBadge(s, true)}</div>
       <div class="card-text">${s.caption ? `<div class="title cap">${esc(s.caption)}</div>` : s.title ? `<div class="title">${esc(s.title)}</div>` : ""}${deepLine(hit)}<div class="more-of">${whoWhere(s)}<div class="when${s.year ? "" : " unknown"}">${esc(s.date_label)}</div></div></div></a>`;
 }
 
@@ -642,7 +643,7 @@ export function itemCard(s, cls = "", attr = "data-open-item") {
   const pic = recipe ? recipeUrl(s, "thumb") : `/media/photo/${s.mid}/thumb${coverAt(s)}`;
   const blank = recipe && !s.pictures;  // (its name stands where the picture would, once)
   const img = doc ? docPicture(s) : blank ? `<span class="recipe-blank">${esc(s.title)}</span>`
-    : `<img loading="lazy" decoding="async" src="${pic}" alt="" data-drop-broken>`;
+    : `<img loading="lazy" decoding="async" src="${pic}" alt=""${inColour(s)} data-drop-broken>`;
   const when = recipe && !s.year ? "" : `<div class="when${s.year ? "" : " unknown"}">${esc(s.date_label)}</div>`;
   const title = blank || (doc && headline(s)) ? "" : doc || recipe ? `<div class="title">${esc(s.title)}</div>`
     : s.caption ? `<div class="title cap">${esc(s.caption)}</div>` : s.title ? `<div class="title">${esc(s.title)}</div>` : "";

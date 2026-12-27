@@ -1,6 +1,7 @@
 // photos.js: photos and recipes: the viewer (with a document in it: documents.js), its details, tagging, who can see what.
 // One of the page's files (browser modules, no build step): main.js loads them all.
 
+import { growInto, shrinkTo } from "./motion.js";
 import { APART_KINDS, coverAt, itemKind, keyOf, mineOf, norm, photoShown, playsOf, scenePeople } from "./search.js";
 import { $, enc, esc, state, typingIn } from "./core.js";
 import { api } from "./session.js";
@@ -295,6 +296,7 @@ export function openPhotoView(list, index) {
   ph.view = { list, index };
   $("#photo-view").hidden = false;
   renderPhotoView();
+  if (list[index].kind !== "document" && list[index].kind !== "recipe") growInto($(".pv-stage"), $("#pv-img"));
   $("#photo-view").focus();
   syncAddress();
 }
@@ -1169,6 +1171,9 @@ async function renderRecipeView(v, d) {
 }
 
 export function closePhotoView() {
+  const was = ph.view && ph.view.list[ph.view.index], id = was && CSS.escape(String(was.id));
+  if (was && $("#photo-view").classList.contains("photo-mode"))
+    shrinkTo($("#pv-img"), `[data-open-item="${id}"],[data-home-item="${id}"],[data-around][data-id="${id}"]`);
   setLive(null);
   $("#photo-view").hidden = true; $("#pv-img").removeAttribute("src");
   $("#photo-view").classList.remove("recipe-mode", "doc-mode", "photo-mode");
