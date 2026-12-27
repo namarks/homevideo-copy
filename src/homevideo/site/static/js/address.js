@@ -249,6 +249,7 @@ async function applyView(p, under = null) {
       const since = inputs;
       load.left = () => since !== inputs;
       await askWho(() => addr.load === load);
+      if (addr.load !== load || load.left()) return false;  // (gone somewhere else: this address closes nothing there)
     }
     if (view !== "extras" && !$("#extras").hidden) closeExtras();
     const manage = state.user.is_admin && MANAGE_TABS.includes(view);
