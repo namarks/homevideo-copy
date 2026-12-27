@@ -2187,7 +2187,7 @@ async function ownThings(browser) {
   check(!await guestSees(), "it was shared without a yes");
   check(await guest.locator("#mine-group:visible").count() === 0, "someone with nothing of their own has My things");
   // What they were shown by someone is on their Home, in words, and opens.
-  await shown(guest, '#homepage .hsays:text("Walt shared 2 photos today")');
+  await shown(guest, '#homepage .hfresh h2:text("Walt shared 2 photos today")');
   await guest.click('#homepage [data-home-row=fresh] .card');
   await shown(guest, '#photo-view .who-box :text("Walt shared this with")');
   await guest.setViewportSize({ width: 390, height: 800 });
