@@ -485,9 +485,8 @@ export function renderInfo() {
   renderTalk(s);
   if (state.editing) return renderEditor(s);
   const tag = (kind, v) => `<button class="chip small" data-filter="${esc(kind)}" data-value="${esc(v)}">${esc(v)}</button>`;
-  const edited = s.edited.length ? `<span class="pill">edited</span>` : "";
   $("#info").innerHTML = `
-      <h2 id="scene-title">${esc(s.title)} ${edited}</h2>
+      <h2 id="scene-title">${esc(s.title)}</h2>
       <div class="when-line">${esc(s.date_label)}${s.approximate && s.year ? ` <span class="pill">approximate</span>` : ""}<span id="ages">${agesIn(s)}</span></div>
       <div class="vacts">${collectIcons(`scene:${s.id}`)}<button type="button" class="vact" data-link title="Whoever has a login here can open it"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg><span aria-live="polite">Share</span></button>
         <button type="button" class="vact" id="scene-more" aria-expanded="${!!state.moreDetails}" aria-controls="more-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button></div>

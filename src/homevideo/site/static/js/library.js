@@ -98,10 +98,12 @@ function setLibrary(data) {
 /** Draw again after a refresh in the background: as much of the grid as was there, and
  * no jump away from what is being looked at. */
 export function redraw(persist = false) {
-  const { shown } = state, y = window.scrollY;
+  const { shown } = state, y = window.scrollY, from = gr.from && gr.groups[gr.from] ? gr.groups[gr.from].label : "";
   refresh(persist);
   sceneSteps();
   if (state.home || !y) return;
+  const again = from ? gr.groups.findIndex(g => g.label === from) : -1;
+  if (again > 0) startAt(again);
   drawTo(shown);
   window.scrollTo(0, y);
 }
@@ -245,7 +247,7 @@ function activeFilters() {
 }
 
 /** The order the grid is in: the one chosen, else the one that suits what is shown. */
-export function sortMode() { return sortFor(state.sort, activeKinds()); }
+export function sortMode() { return sortFor(state.sort, activeKinds(), state.picked.albums.size > 0 || state.picked.days.size > 0); }
 function activeKinds() {
   return new Set([...state.picked.kinds, ...state.parsed.filter(p => p.kind === "kinds").map(p => p.value)]);
 }
@@ -497,25 +499,26 @@ function leftOut(f, text) {
     ? `<button class="link more" data-clutter-all="${state.hideCls.size ? "show" : "hide"}">${state.hideCls.size ? "Show every photo" : "Leave the clutter out again"}</button>` : ""}</div>`;
 }
 
-// What kind of thing: tabs over the library's page (and the top of a phone's filters). "All" first, then each kind.
+// What kind of thing: tabs over the library's page, and at the top of the filters: Everything first, what one looks at, then what one reads.
+const KIND_ORDER = [KIND_LABELS.photo, KIND_LABELS.video, KIND_LABELS.document, KIND_LABELS.recipe];
+const kindWord = label => !label ? "Everything" : label === KIND_LABELS.document ? "Letters and papers" : label;
 function renderKinds(f, counts) {
-  const order = Object.values(KIND_LABELS);
   // Every kind the library has stays listed (a filter can bring its count to 0).
   const all = new Set([...(state.vocab.kinds || []), ...counts.keys(), ...f.kinds]);  // (none yet while the library is still on its way)
   const have = [...all].map(v => [v, counts.get(v) || 0])
-    .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+    .sort((a, b) => KIND_ORDER.indexOf(a[0]) - KIND_ORDER.indexOf(b[0]));
   const one = f.kinds.size === 1 ? [...f.kinds][0] : !f.kinds.size && stackShown() ? KIND_LABELS.document : null;  // (a stack is a place in Documents)
   const total = have.reduce((t, [, n]) => t + n, 0);
   const inStack = !!stackShown();  // (a stack has only its own to count, and the tabs lead out of it)
-  const rows = [["", "All", inStack ? null : total, !one && !f.kinds.size]];  // [value, label, count, on]
-  if (have.length > 1) for (const [v, n] of have) rows.push([v, v, inStack ? null : n, one === v]);
+  const rows = [["", kindWord(""), inStack ? null : total, !one && !f.kinds.size]];  // [value, label, count, on]
+  if (have.length > 1) for (const [v, n] of have) rows.push([v, kindWord(v), inStack ? null : n, one === v]);
   const item = (cls, [value, label, n, on]) => `<button type="button" class="${cls}${on ? " on" : ""}" data-kind-tab="${esc(value)}" aria-pressed="${on}"><span>${esc(label)}</span>${n === null ? "" : `<small>${n.toLocaleString()}</small>`}</button>`;
   // The same choice twice: tabs over the library's page, chips in a phone's Filters.
   $("#nav-kinds").innerHTML = rows.map(r => item("lib-kind", r)).join("");
   $("#kinds").innerHTML = rows.map(r => item("kind", r)).join("");
-  $("#kinds").hidden = $("#nav-kinds").hidden = rows.length < 2;
+  $("#kinds").hidden = rows.length < 2;
   // (My things has its own heading and its own three tabs.)
-  $("#lib-bar").hidden = f.mine.size > 0;
+  $("#nav-kinds").hidden = rows.length < 2 || f.mine.size > 0;
 }
 
 // Show one kind (or, with "", what the library shows by itself). Kind words
@@ -699,14 +702,14 @@ function countText(list) {
 // What the grid is drawn from: groups (a year, a tape) of blocks (one form each). They
 // are drawn in order, a few hundred items at a time, each after the ones before it, so
 // what is on screen stays put while more arrives below.
-const gr = { groups: [], g: 0, b: 0, i: 0, drawn: 0, io: null };  // (next: group, block, item)
+const gr = { groups: [], g: 0, b: 0, i: 0, drawn: 0, io: null, from: 0 };  // (next: group, block, item; from: the first group there is)
 
 export function renderGrid() {
   const all = state.results, { f, text } = activeFilters();
   $("#count").textContent = state.home ? "" : countText(all);
   if (gr.io) gr.io.disconnect();
   state.inside = new Set();
-  gr.groups = []; gr.g = gr.b = gr.i = gr.drawn = 0;
+  gr.groups = []; gr.g = gr.b = gr.i = gr.drawn = gr.from = 0;
   if (state.home) { $("#grid").innerHTML = ""; renderJumps(); return; }
   if (!all.length) {
     const words = state.parsed.filter(p => p.kind === "text").map(p => p.label);
@@ -775,17 +778,17 @@ function drawTo(count, group = -1) {
 }
 
 // ---- jumping to a year ---------------------------------------------------------
-// Every group has a place in the rail at the right edge (on a phone: in a list beside
-// the count), so any year is one tap away however long the library is.
+// Every group has a place in the rail at the right edge (on a phone: along a handle to
+// drag), so any year is one tap away however long the library is.
 
 const JUMPS_FROM = 4;  // fewer groups than this are a short scroll
 
 function renderJumps() {
   const on = gr.groups.length >= JUMPS_FROM && !mp.on;
   document.body.classList.toggle("has-rail", on);
-  $("#rail").hidden = $("#jump").hidden = !on;
-  if (!on) { $("#rail").innerHTML = $("#jump").innerHTML = ""; return; }
-  $("#jump").innerHTML = `<option value="">Jump to…</option>${gr.groups.map((g, i) => `<option value="${i}">${esc(g.label)}</option>`).join("")}`;
+  $("#rail").hidden = $("#yeardrag").hidden = !on;
+  if (!on) { $("#rail").innerHTML = ""; return; }
+  $("#yeardrag").setAttribute("aria-valuemax", String(gr.groups.length - 1));
   fitRail();
 }
 
@@ -802,22 +805,78 @@ function fitRail() {
 function markRail() {
   const rail = $("#rail");
   if (rail.hidden) return;
-  const line = $("#top").offsetHeight + 60;
+  const line = $("#top").offsetHeight + $("#lib-bar").offsetHeight + 60;
   let now = 0;
   for (const el of document.querySelectorAll("#grid > .gsec")) if (el.getBoundingClientRect().top <= line) now = +el.dataset.g;
   let best = null;
   for (const b of rail.children) if (+b.dataset.jump <= now) best = b;
   for (const b of rail.children) b.classList.toggle("on", b === best);
+  if (!yd.on) { yd.at = now; placeDrag(); }
 }
 
+// The phone's handle: where it stands says which year, and a finger moves it to any other.
+// It shows while the page moves, and goes again after.
+const yd = { on: false, at: 0, went: -1, timer: 0 };
+function placeDrag() {
+  const el = $("#yeardrag"), top = $("#top").offsetHeight + $("#lib-bar").offsetHeight + 12, room = window.innerHeight - top - 84 - 72;
+  el.style.top = `${Math.round(top + room * yd.at / Math.max(1, gr.groups.length - 1))}px`;
+  const g = gr.groups[yd.at];
+  el.firstElementChild.textContent = g ? g.label : "";
+  el.setAttribute("aria-valuenow", String(yd.at)); el.setAttribute("aria-valuetext", g ? g.label : "");
+}
+function wakeDrag() {
+  $("#yeardrag").classList.add("awake");
+  clearTimeout(yd.timer);
+  if (!yd.on) yd.timer = setTimeout(() => $("#yeardrag").classList.remove("awake"), 1600);
+}
+setup.push(() => {
+  const el = $("#yeardrag");
+  let due = 0;
+  const go = () => { clearTimeout(due); if (yd.went !== yd.at) { yd.went = yd.at; jumpTo(yd.at); } };
+  const move = ev => {
+    if (!yd.on) return;
+    const top = $("#top").offsetHeight + $("#lib-bar").offsetHeight + 12, room = window.innerHeight - top - 84 - 72;
+    yd.at = Math.round(Math.min(1, Math.max(0, (ev.clientY - top - 36) / room)) * (gr.groups.length - 1));
+    placeDrag();
+    clearTimeout(due); due = setTimeout(go, 140);  // (the pictures follow where the finger rests)
+  };
+  const end = () => { if (!yd.on) return; yd.on = false; el.classList.remove("moving"); go(); wakeDrag(); };
+  el.addEventListener("pointerdown", ev => {
+    ev.preventDefault();
+    el.setPointerCapture(ev.pointerId);
+    yd.on = true; yd.went = yd.at; el.classList.add("moving"); wakeDrag();
+  });
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  el.addEventListener("keydown", ev => {
+    const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[ev.key];
+    if (by) { ev.preventDefault(); jumpTo(yd.at + by); }
+  });
+  window.addEventListener("scroll", wakeDrag, { passive: true });
+  // The tabs' height, for the headings that stop under them.
+  new ResizeObserver(() => document.documentElement.style.setProperty("--tabs-h", `${$("#lib-bar").offsetHeight}px`)).observe($("#lib-bar"));
+});
+
+const FAR = 600;  // more than this many things on the way there, and the list begins at that year instead
 function jumpTo(i) {
   if (!(i >= 0 && i < gr.groups.length)) return;
+  const between = gr.groups.slice(gr.g, i).reduce((n, g) => n + g.items.length, 0);
+  if (i < gr.from || between > FAR) startAt(i);
   drawTo(0, i);
   // (What follows it too, or a short last year could not reach the top of the screen.)
   drawTo(gr.drawn + 60);
   const el = document.querySelector(`#grid > .gsec[data-g="${i}"]`);
   if (el) el.scrollIntoView();
   markRail();
+}
+
+// The list begins at this group, with a way back to the one before it.
+function startAt(i) {
+  if (gr.io) gr.io.disconnect();
+  gr.from = gr.g = i; gr.b = gr.i = gr.drawn = 0;
+  const before = gr.groups[i - 1];
+  $("#grid").innerHTML = before ? `<button type="button" class="pillbtn big grid-less" data-jump="${i - 1}">Go to ${esc(before.label)}</button>` : "";
 }
 
 /** The headings there are now, to pick from: [{label, short, count}] (a tap on ``data-jump``, its place, goes there). */
@@ -838,11 +897,6 @@ setup.push(() => {
     if (ev.target.id === "grid-more") drawTo(gr.drawn + GRID_STEP);
     const b = ev.target.closest("[data-jump]");
     if (b) jumpTo(+b.dataset.jump);
-  });
-  $("#jump").addEventListener("change", ev => {
-    const v = ev.target.value;
-    ev.target.value = "";
-    if (v !== "") jumpTo(+v);
   });
   const later = fn => {
     let due = 0;

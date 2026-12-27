@@ -193,7 +193,7 @@ the rest. Each file says in its first lines what it holds.
 | `tape.js`, `tapetime.js` | The whole tape a video comes from (`tp`; address `tape=<tape>&at=<seconds>`): its videos played one after the other under one bar. `tapetime.js` is pure: where a moment of the tape is in them, and back (`tests/test_site_tape.py`). |
 | `tapecut.js` | On that page, for editors: another start or end for the video that is on, or cutting it in two (`tests/test_site_recut.py`). |
 | `address.js`, `nav.js`, `home.js` | Addresses (`addr`); sections and filter menus; Home, the side menu and tab bar. |
-| `filters.js` | A phone's Filters sheet: the kinds, the same filters a wider screen has in a row (`#facets`, drawn by `library.js`), the order. |
+| `filters.js` | The Filters sheet: the kinds, the filters (`#facets`, drawn by `library.js`), the order, grid or map. |
 | `people.js`, `tree.js` | People and person pages (`pp`); the family trees (`tr`: one per family nobody linked to another, `treeGroups` in `search.js`). |
 | `photos.js`, `captions.js`, `albums.js`, `deep.js` | The viewer for photos and recipes (`ph`; documents open in it too); captions; favorites and albums; search by what was said or shown. |
 | `documents.js`, `reading.js` | A document open to read (`rd`), a page of its own in that viewer: its pages beside their words, its details at the end; `reading.js` is pure: how typed words are split into languages, pages and notes (`tests/test_site_reading.py`). |

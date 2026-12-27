@@ -34,12 +34,13 @@ export function ratioOf(s) {
   return Math.round(Math.min(2.4, Math.max(0.56, r)) * 1000) / 1000;
 }
 
-/** Which order to show a list in: what was chosen, else photos newest first (the
- * newest are the ones looked for) and everything else from the beginning. */
-export function sortFor(chosen, kinds) {
+/** Which order to show a list in: what was chosen, else the newest first (they are the
+ * ones looked for). Videos and papers alone go from the beginning, and so does what
+ * tells one story, an album or a trip (``story``). */
+export function sortFor(chosen, kinds, story = false) {
   // (Only videos come from tapes: tape order says nothing about a list without them.)
   if (chosen === "old" || chosen === "new" || (chosen === "tape" && (!kinds.size || kinds.has("Videos")))) return chosen;
-  return kinds.size === 1 && kinds.has("Photos") ? "new" : "old";
+  return !story && (!kinds.size || kinds.has("Photos")) ? "new" : "old";
 }
 
 // (By its clips: a video cut off another one later has a number out of the tape's order.)

@@ -95,7 +95,7 @@ def test_small_helpers():
     out = _run("""
     console.log(JSON.stringify({
       sort: [m.sortFor("", new Set(["Photos"])), m.sortFor("", new Set()), m.sortFor("old", new Set(["Photos"])), m.sortFor("", new Set(["Photos", "Videos"])),
-             m.sortFor("tape", new Set(["Photos"])), m.sortFor("tape", new Set(["Videos"]))],
+             m.sortFor("tape", new Set(["Photos"])), m.sortFor("tape", new Set(["Videos"])), m.sortFor("", new Set(["Videos"])), m.sortFor("", new Set(["Documents"])), m.sortFor("", new Set(["Photos"]), true)],
       ratio: [m.ratioOf({ w: 3000, h: 4000 }), m.ratioOf({ w: 9000, h: 1000 }), m.ratioOf({})],
       hours: [m.hoursOf(90000), m.hoursOf(3600), m.hoursOf(900), m.hoursOf(20)],
       words: [m.countWords([at("photo"), at("photo", null, { clip: true })]), m.countWords([])],
@@ -103,7 +103,7 @@ def test_small_helpers():
       spread: [m.spread(3, 6), m.spread(10, 4)],
     }));
     """)
-    assert out["sort"] == ["new", "old", "old", "old", "new", "tape"]
+    assert out["sort"] == ["new", "new", "old", "new", "new", "tape", "old", "old", "old"]
     assert out["ratio"] == [0.75, 2.4, 1.333]
     assert out["hours"] == ["25 hours", "1 hour", "15 minutes", "1 minute"]
     assert out["words"] == ["1 video and 1 photo", ""]
