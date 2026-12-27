@@ -20,6 +20,9 @@ def test_a_photo_is_from_when_the_family_says(site, tmp_path):  # noqa: F811
     assert status == 200 and json.loads(body) == {"id": photo, "date": "1978", "approximate": True, "said": True}
     assert row()["date"] == "1978" and row()["approximate"] is True
     assert _get(ben, base + f"/api/photo/{photo}")[1]["when"] == {"date": "1978", "approximate": True}
+    # Newest first goes by it too: the oldest of all now.
+    listed = [p["id"] for p in _get(ben, base + "/api/photos")[1]["photos"]]
+    assert len(listed) > 1 and listed[-1] == photo
     # Not a date; a view-only login; and one who may not see it yet: for him it isn't there.
     assert say(ben, date="long ago")[0] == 400
     assert say(guest, date="1979")[0] == 403 and say(walt, date="1979")[0] == 404

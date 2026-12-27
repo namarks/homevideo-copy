@@ -60,6 +60,9 @@ class Photos:
             if name and not self.photo_shows(photo, name):
                 continue
             out.append(self.photo_seen(photo))
+        said = self.store.photo_dates()
+        if said and any(p["id"] in said for p in out):  # (the catalog goes by what the photos say)
+            out.sort(key=lambda p: (self.photo_when(p)["date"] or "", p["id"]), reverse=True)
         return out
 
     def photo_shows(self, photo: dict, name: str) -> bool:
