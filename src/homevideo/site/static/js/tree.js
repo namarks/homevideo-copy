@@ -1517,10 +1517,10 @@ setup.push(() => {
   $("#tree").addEventListener("focusin", ev => {
     if (ev.target.classList.contains("tpick-in")) { hidePicks(ev.target.parentElement); showPicks(ev.target); }
   });
-  // Not on a form's button: closing the list then would move the button away
+  // Not on a button of the card or a form: closing the list then would move the button away
   // before the click lands, and the tap would do nothing. The button closes it.
   $("#tree").addEventListener("pointerdown", ev => {
-    if (!ev.target.closest(".tpick-wrap") && !ev.target.closest(".pform button")) hidePicks();
+    if (!ev.target.closest(".tpick-wrap") && !ev.target.closest(".pform button, .tree-pop button")) hidePicks();
   });
   $("#tree").addEventListener("keydown", ev => {
     if (ev.key === "Escape") {
