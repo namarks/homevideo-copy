@@ -194,6 +194,7 @@ the rest. Each file says in its first lines what it holds.
 | `tapecut.js` | On that page, for editors: another start or end for the video that is on, or cutting it in two (`tests/test_site_recut.py`). |
 | `address.js`, `nav.js`, `home.js` | Addresses (`addr`); sections and filter menus; Home, the side menu and tab bar. |
 | `motion.js` | How a picture grows from where it was tapped and goes back, and how pictures arrive (`data-c`: the colour of a photo's place, from `site/colours.py`). |
+| `suggest.js`, `ideas.js` | Under the search, from the first letter: who and what it could be about (`ideas.js` is pure), and what to try when nothing fits. |
 | `filters.js` | The Filters sheet: the kinds, the filters (`#facets`, drawn by `library.js`), the order, grid or map. |
 | `people.js`, `tree.js` | People and person pages (`pp`); the family trees (`tr`: one per family nobody linked to another, `treeGroups` in `search.js`). |
 | `photos.js`, `captions.js`, `albums.js`, `deep.js` | The viewer for photos and recipes (`ph`; documents open in it too); captions; favorites and albums; search by what was said or shown. |
