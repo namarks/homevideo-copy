@@ -445,8 +445,10 @@ class Added:
     # ---- into the library --------------------------------------------------------
 
     def finish(self, username: str, sent: str, data: dict | None = None) -> dict:
-        """Everything is here: {key, again: whether they had it already}. Asked twice
-        (an answer got lost), the second one hears the same. ``data``: {pieces, level,
+        """Everything is here: {key, again: whether they had it already, dated: whether it
+        says itself when it is from (a photo that doesn't goes by its file's date, which
+        for an old print is when it was scanned)}. Asked twice (an answer got lost), the
+        second one hears the same, but for ``dated``. ``data``: {pieces, level,
         logins}: the SHA-256 of all the pieces' own (hex, one a line), so that what is
         here is what this sender has, and who may see it."""
         with self._lock(sent):
@@ -479,7 +481,8 @@ class Added:
                 key = (self._as_document if about["kind"] == "document" else self._as_photo)(
                     username, sent, about, known)
                 shutil.rmtree(folder, ignore_errors=True)
-        return {"key": key, "again": False}
+        dated = about.get("dated", True) if about["kind"] != "document" else date_from(about["name"])[0] is not None
+        return {"key": key, "again": False, "dated": dated}
 
     def _read_back(self, folder: Path, about: dict) -> str:
         """The whole file's SHA-256, once every piece on the disk is the one that came."""
@@ -523,10 +526,11 @@ class Added:
                     size = said.get("vcodec") and pictures.make_cover(named, out, 1600) and jpeg_size(out)
                 if not size:
                     raise Refused(f"This {'picture' if kind == 'image' else 'video'} can't be opened.", 415)
-            taken = dates_taken([str(named)]).get(str(named))
+            says = dates_taken([str(named)], guess=False).get(str(named))
+            taken = says or dates_taken([str(named)]).get(str(named))
         finally:
             named.rename(data)
-        return {"kind": kind, "taken": taken, "w": size[0], "h": size[1]}
+        return {"kind": kind, "taken": taken, "dated": bool(says), "w": size[0], "h": size[1]}
 
     def _place(self, path: Path) -> str:
         return path.relative_to(self.root).as_posix()

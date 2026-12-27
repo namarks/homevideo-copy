@@ -631,3 +631,17 @@ def test_nothing_is_deleted_through_a_link(adding, tmp_path):
     assert _deleted(walt, base, "delete", two) == 403
     assert _deleted(walt, base, "erase", one) == 409 and len(_deleted(walt, base)) == 1
     assert sorted(p.name for p in elsewhere.iterdir()) == ["One.txt", "Two.txt"]
+
+
+@needs_ffmpeg
+def test_it_is_said_whether_a_file_knows_when_it_is_from(adding, monkeypatch):
+    app, base, root = adding
+    walt = _login(base, "walt")
+    # (An old print goes by its file's date, so it is in the library, but it is asked about.)
+    assert _add(walt, base, "Scan.jpg", _jpeg())[1]["dated"] is False
+    assert _add(walt, base, "Letter.txt", b"Dear all")[1]["dated"] is False
+    assert _add(walt, base, "Letter 1958-02-11.txt", b"Dear all,")[1]["dated"] is True
+    real = added_mod.dates_taken
+    monkeypatch.setattr(added_mod, "dates_taken", lambda paths, **how: dict.fromkeys(paths, "2019-05-06T10:00:00")
+                        if how.get("guess") is False else real(paths, **how))
+    assert _add(walt, base, "Phone.jpg", _jpeg() + b"0")[1]["dated"] is True

@@ -29,7 +29,8 @@ const WAITS = [2, 5, 15, 30, 60];  // seconds between tries when the connection 
 const PIECE_TIME = 5 * 60 * 1000;
 const WHOLE = 64 * 1024 * 1024;  // up to here a file is read at once, to compare it with one that is there
 // step: "pick" | "who" | "send" | "done". files: [{file, name, kind, url, have, state: "" |
-// "in" | "again" | "no", why, key: what the site calls it now}]. who: "" until they say, then private | logins | family.
+// "in" | "again" | "no", why, key: what the site calls it now,
+// asks: it does not say when it is from}]. who: "" until they say, then private | logins | family.
 export const ad = { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, session: 0, when: "" };
 
 const extOf = name => (/\.[a-z0-9]{1,8}$/i.exec(name) || [""])[0].toLowerCase();
@@ -148,15 +149,16 @@ function sendHtml() {
     <button type="button" class="pillbtn" data-add="stop">Stop</button>`;
 }
 
-/** What was just added and doesn't say when it is from: old prints, papers. */
-const undated = () => ad.files.filter(f => f.state === "in" && f.key).map(f => state.items.find(x => x.key === f.key)).filter(x => x && !x.year);
+/** What was just added and doesn't say when it is from: old prints, papers. (A scan's
+ * file has a date, but of the day it was scanned.) */
+const undated = () => ad.files.filter(f => f.state === "in" && f.asks).map(f => state.items.find(x => x.key === f.key)).filter(Boolean);
 /** Asked once it is all here, where the one who knows is still looking at it. */
 function whenAsk() {
   if (ad.when) return `<p class="who-line" role="status">✓ ${esc(ad.when)}</p>`;
   const list = undated(), one = list.length === 1;
   if (!list.length) return "";
   return `<form class="add-when" id="add-when"><h3>${one ? "Do you know when it is from?" : `Do you know when ${list.length === ad.files.length ? "they" : `${list.length} of them`} are from?`}</h3>
-    <p class="muted">${one ? "It doesn't" : "They don't"} say, so ${one ? "it is" : "they are"} last in the library until someone does. ${HOW}${one ? "" : " For different years, open each one and choose Details."}</p>
+    <p class="muted">${one ? "It doesn't" : "They don't"} say${list.some(x => x.year) ? ", and an old print goes by the day it was scanned" : `, so ${one ? "it is" : "they are"} last in the library`} until someone does. ${HOW}${one ? "" : " For different years, open each one and choose Details."}</p>
     <span class="add-when-row"><input name="date" placeholder="1978, or about 1978" autocomplete="off" aria-label="When ${one ? "it is" : "they are"} from"><button type="submit" class="primary">Save</button></span>
     <p class="login-error" id="add-when-msg" role="alert"></p></form>`;
 }
@@ -267,7 +269,7 @@ async function sendOne(f) {
     if (at < size) continue;
     const pieces = await sum(new TextEncoder().encode(mine.slice(0, n).map(m => m[1]).join("\n")));
     const end = await ask(`${url}/finish`, json({ pieces, ...who }));
-    if (end.ok) { f.key = end.answer.key; return end.answer.again ? "again" : "in"; }
+    if (end.ok) { f.key = end.answer.key; f.asks = end.answer.dated === false; return end.answer.again ? "again" : "in"; }
     changed(end);
   }
   throw new Error("It kept arriving damaged.");
