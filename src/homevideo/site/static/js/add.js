@@ -56,17 +56,17 @@ function startOver() {
 }
 
 /** What the ways in say: while something is being sent, how far it is (``short``: the tab bar). */
-export function addLabel(short = false) {
+function addLabel(short = false) {
   const going = ad.step === "send", over = ad.step === "done" && $("#add").hidden;
   const missed = ad.files.some(f => f.state === "no");
   const n = `${Math.min(settled() + 1, ad.files.length)} of ${ad.files.length}`;
   if (short) return over ? (missed ? "Not all" : "✓ Added") : going ? n : "Add";
   return over ? (missed ? "Some were not added" : "✓ Added") : going ? `Adding ${n}…` : "+ Add photos or documents";
 }
-/** The entries in the menus and on Home. */
+/** The entries in the menus. */
 export function showAddEntry() {
   $("#add-open").hidden = $("#tab-add").hidden = !state.adding;
-  for (const el of document.querySelectorAll("#add-open, [data-add-label]")) el.textContent = addLabel();
+  $("#add-open").textContent = addLabel();
   $("#tab-add-t").textContent = addLabel(true);
 }
 

@@ -81,6 +81,16 @@ def test_a_day_leads_with_a_video_then_other_years():
     assert out == [[["video", 1992, 1], ["photo", 2001, 1], ["photo", 2010, 0]], 2, 0]
 
 
+def test_home_opens_on_another_memory_each_day_when_no_day_fits():
+    out = _run("""
+    const list = [...many(4, "1994-01-01"), at("document", "1911-01-01", { people: ["Ann"] }), at("video", "1995-01-01", { people: ["Ann"] }),
+      at("photo", "2004-01-01", { people: ["Bo"], w: 4, h: 3 }), at("photo", "2005-01-01", { people: ["Bo"], w: 3, h: 4 })];
+    const days = [1, 2, 3, 4].map(n => m.memoryOf(list, n).year);
+    say([[...new Set(days)].sort(), days[0] === m.memoryOf(list, 1).year, m.memoryOf(list.slice(0, 4), 1).year, m.memoryOf([], 1)]);
+    """)
+    assert out == [[1995, 2004], True, 1994, None]
+
+
 def test_decades_have_a_count_and_a_picture_of_someone():
     out = _run("""
     const list = [...many(4, "1994-01-01"), at("video", "1995-01-01", { people: ["Ann"] }), at("document", "1911-01-01"), ...many(3, "2004-01-01")];

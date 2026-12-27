@@ -6,7 +6,6 @@ import { refresh, showKind, showOnly } from "./library.js";
 import { toggleMeMenu } from "./home.js";
 import { mv, openMovies, openShows } from "./movies.js";
 import { openDiscs } from "./discs.js";
-import { showMine } from "./mine.js";
 import { mp, setMapView } from "./map.js";
 import { syncAddress } from "./address.js";
 import { closeTape } from "./tape.js";
@@ -80,7 +79,6 @@ setup.push(() => {
     const t = ev.target.closest("[data-go]");
     if (!t) return;
     if (t.dataset.go === "me-btn") { ev.stopPropagation(); toggleMeMenu(); return; }
-    if (t.dataset.go === "mine") { showMine(""); return; }
     if (t.dataset.go === "library") { goLibrary(); return; }
     if (t.dataset.go === "home") { $("#home-open").click(); return; }
     $("#" + t.dataset.go).click();

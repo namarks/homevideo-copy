@@ -1367,19 +1367,21 @@ are the tabs of My things, and Movies, TV shows and Discs and requests are tabs 
 `placeOf` (nav.js) says which entry a page belongs to and `markPlace` (home.js) lights it;
 Library, from the library itself, goes back to all of it (`goLibrary`). A new page goes under
 the place it belongs to, as a tab there; a new entry in the menu is the owner's call.
-The phone's tab bar has five places: Home, Library, Add, My things and More for a login that
-may add; without that People and Family trees stand in their place (`renderMine`). What has no
-tab is under More, marked `phone-only` there.
-The site opens on Home (the side menu's first entry, the brand, the first phone tab):
-on a phone the Add button and one's own private and shared things come first; "New from the
-family" is what others shared with this login in the last 30 days (`owner.since` on its row);
-"Continue watching" (videos this login left unfinished: the video page posts where it
-stopped to `/api/progress` every 10 s of play, on pause, at the end and on close, the same
-record the TV app uses), "On this day" (videos, photos and documents whose exact day is
-known, from earlier years; the days within three of it when the day has none; three per
-year, `onThisDay` in static/js/search.js), a "Help out" card for editors (videos Help label still asks
-about, unnamed groups), the most-seen family faces, the newest photos by the day they were
-taken, the documents added last, and a tile per kind. It is built in the browser from what
+The phone's tab bar has five places: Home, Library, People, Add and More; a login that may
+not add has Family trees in Add's place (`renderMine`). What has no tab, My things first, is
+under More, marked `phone-only` there; the picture of who is signed in opens the same menu.
+The site opens on Home (the side menu's first entry, the brand, the first phone tab), and Home
+on one large picture (`heroHtml` in home.js) with the top bar over it until the page moves past
+it (`has-hero` and `hero-past` on the body): a video or photo of this day in past years, else
+of the days around it (`onThisDay` in static/js/search.js, `leadsOf` in moments.js), else a
+memory of any time, another each day (`memoryOf`). Its button plays the day's videos or opens
+that year's photos, and "See all" is the day in the library. On a phone the greeting stands in
+the bar over it, and the search is a button there. Below it: "Pick up where you left off"
+(videos this login left unfinished: the video page posts where it stopped to `/api/progress`
+every 10 s of play, on pause, at the end and on close, the same record the TV app uses), what
+others shared with this login in the last 30 days (`owner.since` on its row), the family
+faces, a picture for each decade, trips and big days, one question for editors (a video Help
+label still asks about, or a face with no name), and on a phone a tile per kind. It is built in the browser from what
 the page already holds, so it needs no route of its own. A bare address is Home; the
 library with nothing asked of it is `lib=1`, and any search or filter means the library.
 What a page holds belongs to the login it was loaded for. When a session runs out the
