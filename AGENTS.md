@@ -1422,7 +1422,7 @@ own heading on (`startAt` in library.js), with a button back to the one before.
 
 Every place on the site has an address, kept in the part after `#` beside the
 filters and the open video (`scene=`): `view=people`, `person=<name>`, `group=<unnamed
-group id>`, `view=loose`, `tree=<name>` (the tree drawn around them), `view=help`,
+group id>`, `view=loose`, `view=faces` (the faces with no name yet), `tree=<name>` (the tree drawn around them), `view=help`,
 `item=<kind:id>` (an open photo, document or recipe; `sees=1`: the owner's "Who can see
 this?" about it), `view=changes` (Recent changes),
 `view=add` (adding things of their own), `view=who-sees` (Who can see what),

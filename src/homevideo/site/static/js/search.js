@@ -779,7 +779,7 @@ export function sigOf(p) {
     : p.has("lib") || p.get("q") || FACETS.some(([k]) => p.has(k)) ? "library" : "home";
   const place = MANAGE_TABS.includes(p.get("view")) ? "manage" : p.get("view") === "changes" ? "changes" : p.get("view") === "extras" ? "extras" : p.get("view") === "help" ? "help" : ["add", "deleted", "who-sees"].includes(p.get("view")) ? p.get("view") : p.has("tree") ? "tree" : p.has("tape") ? "tape:" + p.get("tape")
     : p.has("person") ? "person:" + p.get("person") : p.has("group") ? "group:" + p.get("group")
-    : p.get("view") === "loose" ? "loose" : p.get("view") === "people" ? "people"
+    : p.get("view") === "loose" ? "loose" : ["people", "faces"].includes(p.get("view")) ? p.get("view")
     // (A movie's page, and something playing on it: Back closes the player first.)
     : p.has("movie") ? "movie:" + p.get("movie") + (p.has("play") ? "|play" : "")
     // (Another season of a show is the same place.)
