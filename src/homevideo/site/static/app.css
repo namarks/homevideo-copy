@@ -1,7 +1,7 @@
 :root {
   --bg: #faf8f5; --panel: #ffffff; --text: #1f1d1a; --muted: #6f6a62; --line: #e6e1d9;
   --accent: #b4532a; --accent-soft: #f6e5dc; --chip: #f0ece6; --shadow: 0 1px 3px rgba(0,0,0,.08);
-  --radius: 10px;
+  --radius: 10px; --bar-h: 60px;  /* (a phone's tab bar) */
   /* The six sizes of type: small print, text, what is read or typed, a heading, a page's title, the largest. */
   --t-s: 13px; --t-m: 15px; --t-l: 17px; --t-xl: 20px; --t-2: 26px; --t-1: 34px;
   font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -1459,9 +1459,9 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
   .watch-tabs ~ .grow { display: none; }
   .watch-tabs button { flex: 1 0 auto; justify-content: center; min-height: 40px; padding: 0 8px; font-size: var(--t-m); }
   .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--panel);
-    border-top: 1px solid var(--line); padding: 4px 4px max(6px, env(safe-area-inset-bottom)); }
+    height: calc(var(--bar-h) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); padding: 3px 4px env(safe-area-inset-bottom); }
   .tabbar button { flex: 1; border: 0; background: none; color: var(--muted); font-size: var(--t-s); padding: 4px 2px;
-    display: grid; justify-items: center; gap: 1px; }
+    display: grid; justify-items: center; gap: 1px; align-content: center; line-height: 1.2; }
   .tabbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .tabbar [data-go="me-btn"] svg { stroke-width: 3.5; }
   .tabbar .tab-add svg { width: 40px; height: 24px; padding: 2px 0; border-radius: 12px; background: var(--accent); color: #fff; }
@@ -1495,15 +1495,15 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
   .tabbar button.on { color: var(--accent); font-weight: 600; }
   body.over .tabbar { display: none; }
   /* "Named 6 faces. Undo" must sit above the tab bar, or Undo can't be tapped. */
-  body:not(.over) .people-msg { bottom: calc(72px + env(safe-area-inset-bottom)); }
-  #app { padding-bottom: 64px; }
+  body:not(.over) .people-msg { bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom)); }
+  #app { padding-bottom: calc(var(--bar-h) + 8px); }
   body.in-section .top { display: none; }
   .me-menu .phone-only { display: block; }
   /* (A line between the places and what is about the login itself, when there are places.) */
   .me-menu hr.phone-only { display: none; }
   .me-menu:has(> button.phone-only:not([hidden])) hr.phone-only { display: block; }
-  #people, #tree, #labeler, #movies, #discs, #uploads { top: 0; left: 0; bottom: calc(56px + env(safe-area-inset-bottom)); }
-  .me-menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(64px + env(safe-area-inset-bottom));
+  #people, #tree, #labeler, #movies, #discs, #uploads { top: 0; left: 0; bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)); }
+  .me-menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(var(--bar-h) + 8px + env(safe-area-inset-bottom));
     max-height: calc(100dvh - 80px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
 }
 @media (min-width: 641px) and (max-width: 800px) { .top .search { order: 0; flex-basis: auto; } }
@@ -1520,7 +1520,7 @@ button[aria-busy="true"]::before { content: ""; display: inline-block; width: .8
   padding: 8px 10px 8px 16px; box-shadow: 0 4px 18px rgba(0,0,0,.18); display: flex; gap: 10px;
   align-items: center; font-size: var(--t-m); white-space: nowrap; }
 .newver[hidden] { display: none; }
-@media (max-width: 800px) { .newver { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+@media (max-width: 800px) { .newver { bottom: calc(var(--bar-h) + 20px + env(safe-area-inset-bottom)); } }
 
 /* ---- recent changes, report a problem ---- */
 .mm-n { font-style: normal; margin-left: 8px; background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: var(--t-s); }
@@ -1966,7 +1966,7 @@ body.picking #grid .card .dur { right: 42px; }
   .mg-readers td::before { content: attr(data-kind); float: left; color: var(--muted); }
   .mg-people b, .mg-follows b, .mg-jobs b { flex: 1 0 60%; }
   .mg-jobs small { margin-left: 0; flex: 1 0 100%; }
-  .sharebar { left: 50%; width: calc(100vw - 16px); bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .sharebar { left: 50%; width: calc(100vw - 16px); bottom: calc(var(--bar-h) + 8px + env(safe-area-inset-bottom)); }
   .sh-do > .muted { flex: 1 0 100%; }
   .sharebar .pillbtn, .sharebar .primary, .sharebar .link { min-height: 40px; }
   body.picking #grid { padding-bottom: 210px; }
@@ -2160,7 +2160,7 @@ body.picking #grid .card .dur { right: 42px; }
   .rd-facts dd { margin-bottom: 10px; }
 }
 @media (max-width: 640px) {
-  .photo-view.doc-mode { top: 0; bottom: calc(56px + env(safe-area-inset-bottom)); padding-top: env(safe-area-inset-top); }
+  .photo-view.doc-mode { top: 0; bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)); padding-top: env(safe-area-inset-top); }
   body.in-doc .top { display: none; }
 }
 .doc-look { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: auto; background: #111; cursor: zoom-out; }
