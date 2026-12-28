@@ -64,7 +64,10 @@ from .store import name_key
 SIZES = {"thumb": 480, "large": 2048}  # documents and recipes: pages stay readable
 # Photos: 1600 px is sharper than Immich's 1440 px preview and takes
 # about two thirds of the space of 2048.
-PHOTO_SIZES = {"thumb": 480, "large": 1600}
+# ``screen`` fills a 4K television: made only when one asks (the apps), never ahead,
+# and not while this disk is short of room (SCREEN_FREE).
+PHOTO_SIZES = {"thumb": 480, "large": 1600, "screen": 2880}
+SCREEN_FREE = 10 * 1024 ** 3
 
 
 def parse_window(text: str) -> tuple[int, int]:
@@ -321,7 +324,7 @@ class Photos:
                 self._cache = (cached[0], {k: p for k, p in cached[1].items() if k != media_id}, cached[2])
         noted = self._covers(photo)
         for ms in [*noted_covers(noted), None] if photo.get("clip") else [None]:
-            for size in ("large", "thumb"):  # (a thumb may be being made of the large one)
+            for size in ("screen", "large", "thumb"):  # (a thumb may be being made of the large one)
                 self.cached(photo if ms is None else {**photo, "cover_ms": ms}, size).unlink(missing_ok=True)
         noted.unlink(missing_ok=True)
         for kind in COPIES if photo.get("clip") else ():
@@ -465,7 +468,8 @@ class Photos:
         return self.cache_dir / "covers" / key[:2] / f"{key}.txt"
 
     def picture(self, photo: dict, size: str, at: int | None = None) -> Path | None:
-        """A picture of the photo at ``size`` (thumb | large): Immich's thumbnail
+        """A picture of the photo at ``size`` (thumb | large | screen; a video's largest is
+        ``large``, and so is a photo's while there is no room for more): Immich's thumbnail
         (thumb) or preview (large) while ``immich_thumbs`` is set and has one, else the
         site's own JPEG, made once and cached. A thumbnail is made from the cached
         large picture when there is one (no NAS trip). One that is ready is answered
@@ -475,6 +479,8 @@ class Photos:
         if size not in PHOTO_SIZES or not self.under_roots(photo["path"]):
             return None
         clip = bool(photo.get("clip"))
+        if size == "screen" and (clip or not self.cached(photo, size).exists() and not self._room()):
+            size = "large"
         if clip and at is not None and at != photo["cover_ms"]:
             # (Not made on request: only a frame that was the picture once is kept.)
             old = self.cached({**photo, "cover_ms": at}, size)
@@ -485,7 +491,7 @@ class Photos:
             return ready
         # (Never Immich's picture of a video: nobody knows which frame it is, and
         # the boxes are drawn for the frame at ``cover_ms``.)
-        immich = None if clip else (self.immich_thumbnail(photo) if size == "thumb"
+        immich = None if clip or size == "screen" else (self.immich_thumbnail(photo) if size == "thumb"
                                     else self.immich_file(photo, "preview"))
         if immich is not None and immich.exists():
             self._made[made] = immich
@@ -499,7 +505,7 @@ class Photos:
             big = self.cached(photo, "large")
             if big.exists():
                 src = big
-        slots = self._big_slots if size == "large" else self._slots
+        slots = self._slots if size == "thumb" else self._big_slots
         with self._key_lock(out.stem), slots:  # one conversion per picture at a time
             if out.exists():
                 return out
@@ -530,6 +536,19 @@ class Photos:
         if size == "thumb" and (colour := colour_of(out)):
             self.colours.note({photo["id"]: colour})
         return out
+
+    def _room(self) -> bool:
+        """Whether the pictures' disk has room for some that nobody needs."""
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            return shutil.disk_usage(self.cache_dir).free > SCREEN_FREE
+        except OSError:
+            return False
+
+    def make_ready(self, media_id: int) -> None:
+        """A video that just came gets its copy for playing now, in the background, so that
+        it plays at once for whoever it is shared with (`prebuild_clips` would do it at night)."""
+        self.clip(self._bare(media_id))
 
     def live_clip(self, photo: dict) -> Path | None:
         """The photo's Live Photo motion as a small MP4 (H.264, at most 1440 px, with

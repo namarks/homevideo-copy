@@ -2510,6 +2510,44 @@ async function addThings(browser) {
     await page.click("#add [data-add=see]");
     await gone(page, "#add");
   }
+  step = "Add: straight into an album, a new one or one that is there, also what was here before";
+  const inAlbum = title => page.evaluate(async t => ((await (await fetch("/api/collections")).json()).albums.find(a => a.title === t) || { items: [] }).items.length, title);
+  await page.click("#mine-head [data-add-open]");
+  await page.setInputFiles("#add-files", [{ name: "IMG_0002.jpg", mimeType: "image/jpeg", buffer: Buffer.concat([picture, Buffer.from("2")]) }]);
+  await page.click("#add [data-add-who=private]");
+  await page.selectOption("#add-album", "new");
+  await shown(page, '#add-album-who:has-text("only you and Ben see it")');
+  await page.click("#add [data-add=send]");
+  await shown(page, '#add-album-msg:has-text("Give the album a name")');
+  await page.fill("#add-album-title", "Our long trip");
+  await page.click("#add [data-add-who=family]");
+  check(await page.inputValue("#add-album-title") === "Our long trip", "the album's name was lost when they chose who sees it");
+  await page.click("#add [data-add=send]");
+  await shown(page, '#add .who-line:has-text("In the album “Our long trip”")');
+  check(await inAlbum("Our long trip") === 1, "what was added is not in the new album");
+  // The next ones go in the same album, unless they say otherwise. (The first photo was added before.)
+  await page.click("#add [data-add=more]");
+  await page.setInputFiles("#add-files", [
+    { name: "IMG_0003.jpg", mimeType: "image/jpeg", buffer: Buffer.concat([picture, Buffer.from("3")]) },
+    { name: "IMG_0001.jpg", mimeType: "image/jpeg", buffer: picture }]);
+  await page.click("#add [data-add-who=family]");
+  check(await page.locator("#add-album option:checked").textContent() === "Our long trip", "the album was not kept for the next ones");
+  await page.click("#add [data-add=send]");
+  await shown(page, '#add .who-line:has-text("In the album “Our long trip”")');
+  check(await inAlbum("Our long trip") === 3, "the next ones are not in the album");
+  await page.click("#add [data-add=album]");
+  await gone(page, "#add");
+  await shown(page, '#album-head h2:text("Our long trip")');
+  await page.click("#tabbar [data-go=add-open]");
+  await page.setInputFiles("#add-files", [long("four")]);
+  await page.selectOption("#add-album", "");
+  await page.click("#add [data-add-who=private]");
+  await page.click("#add [data-add=send]");
+  await shown(page, '#add h2:text("1 document added")');
+  check(await inAlbum("Our long trip") === 3, "something went in the album that was not meant to");
+  await page.click("#add [data-add=see]");
+  await gone(page, "#add");
+
   step = "Add: also where the browser has no checksums of its own (no https)";
   await page.evaluate(() => Object.defineProperty(crypto, "subtle", { value: undefined, configurable: true }));
   await page.click("#mine-head [data-add-open]");
