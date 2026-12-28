@@ -138,6 +138,8 @@ function askHtml() {
 export function renderHome() {
   const el = $("#homepage");
   if (!state.home || !state.user) return;
+  // (Seen only while there is nothing to watch: address.js opens Movies in its place.)
+  if (state.user.movies_only) { el.innerHTML = `<p class="muted pempty">There is nothing to watch here right now. Try again later.</p>`; return; }
   const today = new Date(), hour = today.getHours();
   const hello = hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const first = (state.user.display_name || state.user.username || "").trim().split(/\s+/)[0];
@@ -284,7 +286,7 @@ export function applyHome() {
   document.body.classList.toggle("at-home", !!state.home);
   if (state.home) {
     renderHome();
-    renewPeople();
+    if (!state.user.movies_only) renewPeople();
   } else if (was) { el.innerHTML = ""; document.body.classList.remove("has-hero", "searching"); }
   syncNav();
 }
@@ -330,8 +332,8 @@ setup.push(() => {
 /** The phone's tab bar: which of its places this is (More, for one that is only there). */
 export function markTabs() {
   const at = openSection() || (state.home ? "home" : state.picked.mine.size ? "mine" : "library");
-  const tabs = [...document.querySelectorAll("#tabbar [data-go]")];
-  const on = tabs.find(b => b.dataset.go === at && !b.hidden) || tabs[tabs.length - 1];
+  const tabs = [...document.querySelectorAll("#tabbar button")], place = b => b.dataset.go || `${b.dataset.watch}-open`;
+  const on = tabs.find(b => place(b) === at && !b.hidden) || tabs[tabs.length - 1];
   for (const b of tabs) {
     b.classList.toggle("on", b === on);
     if (b === on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");

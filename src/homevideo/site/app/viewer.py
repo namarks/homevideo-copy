@@ -31,14 +31,15 @@ class Viewer:
 
     def logins(self) -> list[dict]:
         """For admins: every login and its state (``Store.users``), with whether it may
-        watch movies and TV shows as things stand (left out on a site without them)."""
+        watch movies and TV shows as things stand, and whether it has only those (both
+        left out on a site without them)."""
         return [{k: self.can_watch_media(u) if k == "can_watch" else v for k, v in u.items()
-                 if k != "can_watch" or self.media} for u in self.store.users()]
+                 if k not in ("can_watch", "movies_only") or self.media} for u in self.store.users()]
 
     def sharing(self) -> dict:
         """For admins: every login, and whether the other ones see shared photos at all.
         ``follows``: the person whose photos are shared with a login by themselves."""
-        keys = ("username", "display_name", "is_admin", "disabled", "can_watch")
+        keys = ("username", "display_name", "is_admin", "disabled", "can_watch", "movies_only")
         follows = self.store.photo_follows() if self.faces is not None else {}
         ids = self.faces.survivors({f["person_id"] for f in follows.values()}) if follows else {}
         names = self.people_index()["now"] if follows else {}
@@ -50,11 +51,13 @@ class Viewer:
 
     def circle(self) -> dict:
         """For whoever has things of their own here (and admins): who they can share
-        them with, and who sees them in any case (``keeper``)."""
-        keeper = self.store.keeper()
+        them with, and who sees them in any case (``keeper``). ``movies_only``: the names of
+        those who can sign in and see none of it, whoever it is shared with."""
+        keeper, users = self.store.keeper(), self.store.users()
         return {"keeper": keeper,
-                "logins": [{"username": u["username"], "display_name": u["display_name"]}
-                           for u in self.store.users() if not u["disabled"] or u["username"] == keeper]}
+                "logins": [{"username": u["username"], "display_name": u["display_name"]} for u in users
+                           if not u["movies_only"] and (not u["disabled"] or u["username"] == keeper)],
+                "movies_only": [u["display_name"] for u in users if u["movies_only"] and not u["disabled"]]}
 
     def owns_any(self) -> bool:
         acc = self.access()
@@ -87,6 +90,11 @@ class Viewer:
 
     def access(self) -> Access | None:
         return getattr(self._req, "access", None)
+
+    def movies_only(self) -> bool:
+        """Whether whoever asks has movies and TV shows, and nothing else here."""
+        acc = self.access()
+        return acc is not None and acc.movies_only
 
     # People an admin keeps from some logins (rules on ``person:<id>``). A hidden
     # person is left out of everything such a login is sent; nothing stored changes.
@@ -340,5 +348,7 @@ class Viewer:
     def visible_scenes(self):
         """(scene id, scene) for every scene this login may see."""
         acc = self.access()
+        if self.movies_only():
+            return []
         hidden = acc.hidden_scenes() if acc else frozenset()
         return [(sid, scene) for sid, scene in self.library.scenes.items() if sid not in hidden]

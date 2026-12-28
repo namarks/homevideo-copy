@@ -54,6 +54,7 @@ def me(user: dict) -> dict:
     """What the app is told about the signed-in login."""
     return {"username": user["username"], "display_name": user["display_name"],
             "can_edit": bool(user["can_edit"]), "is_admin": bool(user.get("is_admin")),
+            "movies_only": bool(user.get("movies_only")),
             "asked_who": user.get("person_id") is not None}
 
 

@@ -120,6 +120,7 @@ class App(Viewer, Videos, Recuts, Changes, Photos, Items, Uploading, Discs, Serv
         self.secure_cookies = secure_cookies
         self.trusted_proxies = trusted_proxies
         self.throttle = LoginThrottle()
+        self.swept: set[str] = set()  # see web/moviesonly.py
         # People-list changes made by a rename on the People page, by batch, so
         # Undo can put them back (kept in memory: Undo is meant for right away).
         self.people_undo: dict[str, dict] = {}

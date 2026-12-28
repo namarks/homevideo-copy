@@ -223,6 +223,8 @@ class Videos:
         return out
 
     def library_payload(self) -> dict:
+        if self.movies_only():  # (`movies_flags` says the rest)
+            return {"scenes": [], "aliases": {}, "names": [], "movies_only": True}
         self.library.refresh()
         if self.meaning is not None:
             self.meaning.wake()

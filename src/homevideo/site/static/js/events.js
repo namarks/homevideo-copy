@@ -10,7 +10,8 @@ import {
   addPersonChip, closeScene, openScene, renderInfo, saveEdit, seekTo, showHistory, step,
   stepClip, tl, updatePlayhead
 } from "./video.js";
-import { readHash } from "./address.js";
+import { readHash, syncAddress } from "./address.js";
+import { openMovies } from "./movies.js";
 import { openSceneAt } from "./people.js";
 import { openPhotoView, playClip } from "./photos.js";
 import { closeSections } from "./nav.js";
@@ -29,6 +30,7 @@ setup.push(() => {
   $("#sort").addEventListener("change", ev => { state.sort = ev.target.value; refresh(); });
   for (const el of document.querySelectorAll("[data-home]")) el.addEventListener("click", ev => {
     ev.preventDefault(); closeSections(); $("#q").value = "";
+    if (state.user.movies_only) { openMovies(); syncAddress(); return; }
     for (const [k] of FACETS) state.picked[k].clear();
     state.hideCls = new Set(CLUTTER_KEYS);
     state.home = true;

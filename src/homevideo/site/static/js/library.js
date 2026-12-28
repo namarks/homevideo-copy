@@ -154,7 +154,7 @@ setup.push(() => {
     // Since the last look at the items, or since the page loaded for a login
     // that had none to load then (the first shared document still shows up).
     const since = itemsAt || libraryAt;
-    if (document.visibilityState === "visible" && state.user && since
+    if (document.visibilityState === "visible" && state.user && !state.user.movies_only && since
         && Date.now() - since > 60000) loadItems(true);
   });
 });

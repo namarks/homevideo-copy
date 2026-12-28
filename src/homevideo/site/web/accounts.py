@@ -9,6 +9,8 @@ from __future__ import annotations
 from ..store import SESSION_DAYS
 from .common import me, site_words
 
+NO_MOVIES = "there are no movies or TV shows on this site"
+
 
 class Accounts:
     """Logins and the site's name."""
@@ -45,7 +47,8 @@ class Accounts:
             self.app.throttle.failed(addr)
             return self.error(404, "this link has expired or was already used")
         return self.send_json({"username": user["username"],
-                               "display_name": user["display_name"]})
+                               "display_name": user["display_name"],
+                               "movies_only": bool(user["movies_only"])})
 
     def redeem(self, token: str):
         addr = self.client_addr()
@@ -99,11 +102,14 @@ class Accounts:
             data = self.read_json()
             if data is None:
                 return
+            if data.get("movies_only") and not self.app.media:
+                return self.error(400, NO_MOVIES)
             try:
                 name = self.app.store.add_user(str(data.get("username") or ""),
                                                str(data.get("display_name") or ""),
                                                bool(data.get("can_edit", True)),
-                                               bool(data.get("is_admin", False)))
+                                               bool(data.get("is_admin", False)),
+                                               bool(data.get("movies_only", False)))
             except ValueError as exc:
                 return self.error(400, str(exc))
             self.admins_changed(data)
@@ -118,12 +124,16 @@ class Accounts:
             if name == user["username"] and (data.get("disabled")
                                              or data.get("is_admin") is False):
                 return self.error(400, "you can't turn off or demote your own login")
+            if data.get("movies_only") and not self.app.media:
+                return self.error(400, NO_MOVIES)
             fields = {k: data.get(k) for k in ("display_name", "can_edit", "is_admin", "can_watch",
-                                               "disabled") if k in data}
+                                               "movies_only", "disabled") if k in data}
             try:
                 self.app.store.update_user(name, **fields)
             except ValueError as exc:
                 return self.error(400, str(exc))
+            if data.get("movies_only"):
+                self.app.swept.clear()  # (their browsers are to let go of what they kept: `movies_only_me`)
             self.admins_changed(data)
             return self.send_json({"user": self.login_out(name)})
         if method == "POST" and rest[1:] == ["invite"]:

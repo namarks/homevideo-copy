@@ -29,6 +29,8 @@ export async function api(path, opts = {}) {
   try { data = await res.json(); } catch (e) { /* empty */ }
   if (opts.method) { changes++; tags.clear(); }  // (what the page shows is its own from here: see fresh())
   if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("signed out"); }
+  // (This login has only movies and TV shows since the page was opened: start over as that.)
+  if (data && data.movies_only && state.user && !state.user.movies_only) { location.reload(); return new Promise(() => {}); }
   if (!res.ok) {
     // (A bare name several people share: the answer says who they are.)
     const choices = data && Array.isArray(data.choices) && data.choices.length ? ` ${data.choices.join(", ")}` : "";
@@ -140,11 +142,16 @@ export async function start(first = false) {
   $("#help-group").hidden = !state.user.can_edit;
   $("#admin-nav").hidden = !state.user.is_admin;
   $("#changes-open").hidden = !state.user.can_edit;
+  // Movies and TV shows, and nothing else that is here: the page is that place alone
+  // (app.css leaves the others out), and nothing kept from when there was more is read.
+  const films = state.user.movies_only;
+  document.body.classList.toggle("movies-only", films);
+  for (const b of document.querySelectorAll("#tabbar [data-watch]")) b.hidden = !films;
   // What the browser kept from the last visit first, then what the server says now.
   document.body.classList.add("starting");
   $("#opening").textContent = "Opening the library…"; $("#opening").hidden = false;
-  const had = await loadKept();
-  const news = Promise.all([load(had), fetchCollections(had)]);
+  const had = !films && await loadKept();
+  const news = Promise.all([load(had), films ? false : fetchCollections(had)]);
   // (A link to a video added since that visit: it is only in what is on its way. And a
   // whole tape is put together from all its videos, as they are now.)
   const at = new URLSearchParams(location.hash.slice(1)), asked = at.get("scene");
@@ -170,6 +177,7 @@ export async function start(first = false) {
     // say, and was let go: once more, unless they have gone on from there.)
     if (library && location.hash !== address && taps === inputs && !back) { history.replaceState(step, "", address || location.pathname); readHash(); }
   }
+  if (films) return;
   meetFamily(first);
   updateHelpCount();
   moveOldSkips();

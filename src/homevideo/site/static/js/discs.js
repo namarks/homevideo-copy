@@ -165,7 +165,7 @@ function requestHtml(r) {
   return `<li>${src || !r.disc_picture ? thumb(src) : thumb(`/media/disc/${r.disc}`, true)}
     <div><h3>${esc(called(r))}</h3>
       <p>${facts ? `${esc(facts)} · ` : ""}<span class="dc-state ${r.state}">${ASKED[r.state]}</span>${r.answer ? `: ${esc(r.answer)}` : ""}</p>
-      <p class="muted small">Asked for by ${esc(listed(r.people))}, ${day(r.created_at)}${r.have ? `. ${plural(r.have, "episode")} in the library so far` : ""}</p></div>
+      <p class="muted small">Asked for${r.people.length ? ` by ${esc(listed(r.people))}` : ""}, ${day(r.created_at)}${r.have ? `. ${plural(r.have, "episode")} in the library so far` : ""}</p></div>
     <div class="dc-do">${todo}</div>
     ${dc.closing === r.id ? `<form class="dc-close" data-dc-no="${r.id}"><input name="answer" maxlength="200" placeholder="Why not? (they will see this)" aria-label="Why it can't be added"><button class="primary">Save</button>${button("keep", r.id, "Cancel")}</form>` : ""}</li>`;
 }
@@ -237,7 +237,7 @@ function moreHtml(d) {
   const facts = [d.year, d.season != null ? `Season ${d.season}` : "", d.disc, d.format, d.place].filter(Boolean).map(esc).join(" · ");
   const can = !dc.edit && d.what === "main" && (d.state === "todo" || d.state === "copied") && !(wish && wish.mine);
   return `<div class="dc-more">${face(d)}<div><h3>${esc(d.title)}</h3><p class="muted">${facts}</p>
-    <p class="dc-state ${d.state}">${WORDS[d.state]}</p>${[standing(d), d.about, wish ? `Asked for by ${listed(wish.people)}.` : "", d.note ? `Note: ${d.note}` : ""]
+    <p class="dc-state ${d.state}">${WORDS[d.state]}</p>${[standing(d), d.about, wish ? `Asked for${wish.people.length ? ` by ${listed(wish.people)}` : ""}.` : "", d.note ? `Note: ${d.note}` : ""]
       .filter(Boolean).map(t => `<p>${esc(t)}</p>`).join("")}
     <div class="dc-do">${d.item ? `<button type="button" class="${can ? "pillbtn big" : "primary"}" data-dc="watch" data-item="${esc(d.item)}">Open ${d.kind === "tv" ? "the show" : "the movie"}</button>` : ""}${
       can ? button("wish", d.id, wish ? "I'd like it too" : "Ask for this one next", "primary") : ""}${

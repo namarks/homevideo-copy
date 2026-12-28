@@ -25,6 +25,8 @@ class Items:
         people, source, files (how many), and ``article`` for a newspaper article
         (`homevideo.site.articles`). ``warming``: photos are still being
         gathered, ask again shortly."""
+        if self.movies_only():
+            return {"items": [], "movies_only": True}
         items = self.visible_items() + self.visible_recipes()
         out = {"items": items}
         if self.photos_on():
@@ -202,12 +204,14 @@ class Items:
     def movies_flags(self, user: dict) -> dict:
         """What /api/library says about movies and TV: whether this login may watch them
         at all (``movies``: the apps too), whether the page has its Movies and TV shows
-        for it (``movies_page``: admins only until one opens them to everyone who may watch)
+        for it (``movies_page``: admins only until one opens them to everyone who may watch;
+        always for a login that has nothing else here)
         and, for admins, whether it is open (``movies_for_all``) and whether they can
         send movies and TV to the library (``uploads``), and how many titles others asked
         for since this admin last looked (``requests_new``)."""
         can, for_all = self.can_watch_media(user), self.store.setting("movies_for_all") == "1"
-        flags = {"movies": can, "movies_page": can and (for_all or bool(user.get("is_admin")))}
+        flags = {"movies": can, "movies_page": can and (for_all or bool(user.get("is_admin"))
+                                                            or bool(user.get("movies_only")))}
         return flags | ({"movies_for_all": for_all, "uploads": self.can_upload(user),
                          "requests_new": self.store.new_requests(user["username"]) if can else 0}
                         if user.get("is_admin") else {})
@@ -459,6 +463,8 @@ class Items:
     def collections(self, user: dict) -> dict:
         """GET /api/collections: this login's favourites and the albums, each with
         the keys of the items this login may see."""
+        if user.get("movies_only"):
+            return {"favorites": [], "albums": [], "movies_only": True}
         names = {u["username"]: u["display_name"] for u in self.store.users()}
         docs = self.document_keys()  # (once, for all of them)
         albums = [a for a in (self.album_out(x, user, names, docs) for x in self.store.albums()) if a]

@@ -527,11 +527,14 @@ USER_COLUMNS = {
     # Movies and TV shows, in the apps and on the website; NULL until an admin says
     # (then serve --media-logins decides: Items.can_watch_media).
     "can_watch": "INTEGER",
+    # Movies and TV shows, and nothing else that is here (homevideo.site.access).
+    "movies_only": "INTEGER NOT NULL DEFAULT 0",
     # Who this login is on the family tree (faces.db person id), as they said it
     # themselves; 0: asked, and passed over; NULL: never asked.
     "person_id": "INTEGER",
 }
 INVITE_DAYS = 14
+MOVIES_ONLY_ADMIN = "someone who manages the site can't be kept to movies and TV shows"
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
@@ -617,7 +620,7 @@ class Store:
             db.execute("DELETE FROM invites WHERE username = ? AND used_at IS NULL", (username,))
 
     def add_user(self, username: str, display_name: str, can_edit: bool = True,
-                 is_admin: bool = False) -> str:
+                 is_admin: bool = False, movies_only: bool = False) -> str:
         """A login with no password yet: its owner sets one from a welcome link."""
         username = username.strip().lower()
         display_name = display_name.strip()
@@ -625,12 +628,15 @@ class Store:
             raise ValueError("a name and a sign-in name are required")
         if not all(c.isalnum() or c in "._-" for c in username) or len(username) > 40:
             raise ValueError("the sign-in name may use letters, digits, '.', '_' and '-'")
+        if movies_only and is_admin:
+            raise ValueError(MOVIES_ONLY_ADMIN)
         with self._db() as db:
             if db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
                 raise ValueError(f"{username} already exists")
             db.execute("INSERT INTO users (username, display_name, password_hash, can_edit,"
-                       " is_admin, created_at) VALUES (?, ?, '', ?, ?, ?)",
-                       (username, display_name, int(can_edit), int(is_admin), time.time()))
+                       " is_admin, movies_only, can_watch, created_at) VALUES (?, ?, '', ?, ?, ?, ?, ?)",
+                       (username, display_name, int(can_edit), int(is_admin), int(movies_only),
+                        1 if movies_only else None, time.time()))
         return username
 
     def say_person(self, username: str, person_id: int | None) -> None:
@@ -640,9 +646,12 @@ class Store:
                        (person_id or 0, username))
 
     def update_user(self, username: str, **fields) -> None:
-        """Change display_name, can_edit, is_admin, can_watch or disabled. Disabling signs out."""
+        """Change display_name, can_edit, is_admin, can_watch, movies_only or disabled.
+        Disabling signs out. Keeping someone to movies and TV shows lets them watch those."""
         allowed = {"display_name": str, "can_edit": bool, "is_admin": bool, "can_watch": bool,
-                   "disabled": bool}
+                   "movies_only": bool, "disabled": bool}
+        if fields.get("movies_only"):
+            fields["can_watch"] = True
         sets, values = [], []
         for name, value in fields.items():
             if name not in allowed or value is None:
@@ -662,6 +671,13 @@ class Store:
                              (*values, username))
             if cur.rowcount != 1:
                 raise KeyError(username)
+            # (Said of the login as it now is, whichever of the two changed: raising takes it back.)
+            now = db.execute("SELECT is_admin, can_watch, movies_only FROM users WHERE username = ?",
+                             (username,)).fetchone()
+            if now["movies_only"] and now["is_admin"]:
+                raise ValueError(MOVIES_ONLY_ADMIN)
+            if now["movies_only"] and not now["can_watch"]:
+                raise ValueError("this login has movies and TV shows only: turn the login off instead")
             if fields.get("disabled"):
                 db.execute("DELETE FROM sessions WHERE username = ?", (username,))
                 db.execute("DELETE FROM invites WHERE username = ? AND used_at IS NULL",
@@ -683,7 +699,7 @@ class Store:
         now = time.time()
         rows = self._db().execute(
             "SELECT u.username, u.display_name, u.can_edit, u.is_admin, u.disabled,"
-            " u.can_watch, u.last_login, u.created_at, u.password_hash != '' AS has_password,"
+            " u.can_watch, u.movies_only, u.last_login, u.created_at, u.password_hash != '' AS has_password,"
             " (SELECT MAX(i.expires_at) FROM invites i WHERE i.username = u.username"
             "  AND i.used_at IS NULL AND i.expires_at > ?) AS invite_expires"
             " FROM users u ORDER BY u.display_name", (now,))
@@ -730,7 +746,7 @@ class Store:
         if not token:
             return None
         row = self._db().execute(
-            "SELECT u.username, u.display_name, u.password_hash != '' AS has_password"
+            "SELECT u.username, u.display_name, u.movies_only, u.password_hash != '' AS has_password"
             " FROM invites i JOIN users u ON u.username = i.username"
             " WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ?"
             " AND u.disabled = 0", (_token_hash(token), time.time())).fetchone()
@@ -769,7 +785,8 @@ class Store:
             return None
         now = time.time()
         row = self._db().execute(
-            "SELECT u.username, u.display_name, u.can_edit, u.is_admin, u.can_watch, u.person_id, s.expires_at"
+            "SELECT u.username, u.display_name, u.can_edit, u.is_admin, u.can_watch, u.movies_only,"
+            " u.person_id, s.expires_at"
             " FROM sessions s"
             " JOIN users u ON u.username = s.username"
             " WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0",
@@ -785,6 +802,8 @@ class Store:
                            (now + SESSION_DAYS * 86400, _token_hash(token)))
         user = dict(row)
         del user["expires_at"]
+        if user["movies_only"]:  # (nothing here is theirs to change or to manage)
+            user["can_edit"] = user["is_admin"] = 0
         return user
 
     def end_session(self, token: str) -> None:

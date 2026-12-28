@@ -5,7 +5,7 @@
 // stays picked while the search and the filters change, so it can be gathered from
 // several of them; the bar at the bottom says how much it is, and asks before it shares.
 
-import { SHARING, keyOf, itemKind } from "./search.js";
+import { SHARING, family, keyOf, itemKind } from "./search.js";
 import { keeperToo, manySee, mayShare } from "./owners.js";
 import { $, esc, state } from "./core.js";
 import { api } from "./session.js";
@@ -64,7 +64,7 @@ export function renderShareBar() {
   const close = `<button type="button" class="link" data-sh="stop">Done</button>`;
   if (a && a.choosing) {
     bar.innerHTML = `<b>Who can see ${esc(these(list))}, besides you?</b>
-      <span class="sh-who">${SHARING.logins.map(u => `<label class="check"><input type="checkbox" value="${esc(u.username)}"${a.logins.includes(u.username) ? " checked" : ""}> ${esc(u.display_name)}</label>`).join("")}</span>
+      <span class="sh-who">${family().map(u => `<label class="check"><input type="checkbox" value="${esc(u.username)}"${a.logins.includes(u.username) ? " checked" : ""}> ${esc(u.display_name)}</label>`).join("")}</span>
       <span class="sh-do"><button type="button" class="primary" data-sh="chosen"${a.logins.length ? "" : " disabled"}>Next</button><button type="button" class="pillbtn" data-sh="back">Back</button></span>`;
     return;
   }
@@ -86,7 +86,7 @@ export function renderShareBar() {
     <span class="sh-links">${shown && left ? `<button type="button" class="link" data-sh="all">Pick all ${shown.toLocaleString()} shown</button>` : ""}${list.length ? `<button type="button" class="link" data-sh="none">Clear</button>` : ""}${close}</span>
     ${list.length ? `<span class="sh-do"><span class="muted">Who can see them?</span>
       <button type="button" class="pillbtn" data-sh="family">Everyone</button>
-      ${SHARING.logins.length ? `<button type="button" class="pillbtn" data-sh="logins">Chosen people…</button>` : ""}
+      ${family().length ? `<button type="button" class="pillbtn" data-sh="logins">Chosen people…</button>` : ""}
       <button type="button" class="pillbtn" data-sh="private">${keeperToo({ level: "private", logins: [] }, list) ? "Private" : "Only me"}</button></span>` : ""}`;
 }
 

@@ -19,6 +19,8 @@ from conftest import needs_ffmpeg
 from homevideo.site import demo, icloud
 from homevideo.site.server import SiteServer, make_handler
 
+from test_site_media import media  # noqa: F401  (fixture)
+
 SMOKE = Path(__file__).parent / "browser" / "smoke.js"
 
 
@@ -76,12 +78,40 @@ class Looks:
         return [(i, 5.0) for i in sorted(self.photos.catalog())] if "kite" in text else []
 
 
-def test_site_in_a_browser(tmp_path, monkeypatch):
+def _need_playwright():
     missing = _playwright()
     if missing:
         if os.environ.get("SITE_BROWSER_REQUIRED") == "1":
             pytest.fail(f"the browser test must run here, but {missing}")
         pytest.skip(missing)
+
+
+def _walk(app, script: Path, *more: str) -> None:
+    """Serve the site and walk it with one of tests/browser's scripts."""
+    httpd = SiteServer(("127.0.0.1", 0), make_handler(app))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        run = subprocess.run(
+            ["node", str(script), f"http://127.0.0.1:{httpd.server_address[1]}", demo.PASSWORD, *more],
+            cwd=script.parent, capture_output=True, text=True, timeout=300)
+    finally:
+        httpd.shutdown()
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_a_movies_only_login_in_a_browser(tmp_path, media):  # noqa: F811
+    _need_playwright()
+    app = demo.demo_app(demo.build(tmp_path / "demo"))
+    app.media = media
+    # (SITE_BROWSER_PICTURES: a folder for pictures of the pages, for whoever looks them over.)
+    pictures = os.environ.get("SITE_BROWSER_PICTURES")
+    if pictures:
+        Path(pictures).mkdir(parents=True, exist_ok=True)
+    _walk(app, SMOKE.with_name("moviesonly.js"), *([str(Path(pictures).resolve())] if pictures else []))
+
+
+def test_site_in_a_browser(tmp_path, monkeypatch):
+    _need_playwright()
     app = demo.demo_app(demo.build(tmp_path / "demo"))
     app.meaning = Meaning()
     app.looks = Looks(app.photos)
@@ -90,12 +120,4 @@ def test_site_in_a_browser(tmp_path, monkeypatch):
     (tmp_path / "pretend.json").write_text('{"photos": [], "again": true}')
     monkeypatch.setattr(icloud, "HELPER", tmp_path / "helper.py")
     app.icloud = icloud.ICloud(tmp_path / "signins", Path(sys.executable), app.added, {"walt"})
-    httpd = SiteServer(("127.0.0.1", 0), make_handler(app))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    try:
-        run = subprocess.run(
-            ["node", str(SMOKE), f"http://127.0.0.1:{httpd.server_address[1]}", demo.PASSWORD],
-            cwd=SMOKE.parent, capture_output=True, text=True, timeout=300)
-    finally:
-        httpd.shutdown()
-    assert run.returncode == 0, run.stdout + run.stderr
+    _walk(app, SMOKE)

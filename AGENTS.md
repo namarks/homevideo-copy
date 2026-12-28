@@ -489,7 +489,8 @@ becomes a `Place/<area>/<spot>` tag (sidecar) and GPS becomes
 `exif:GPSLatitude`/`exif:GPSLongitude` in the sidecar only. A title, description or date edit changes the video's own tags, so
 `scenes` rejoins that scene (stream copy). Standard library only: no new
 dependencies.
-Logins have `can_edit`, `is_admin`, `can_watch` (movies and TV shows) and `disabled`. A login can start with no
+Logins have `can_edit`, `is_admin`, `can_watch` (movies and TV shows), `movies_only` (those and
+nothing else: below, "Who may see what") and `disabled`. A login can start with no
 password: `user --no-password` (or an admin under Manage > Logins) adds
 it, and `invite` (or "Make a welcome link") gives a one-time link
 `<url>/#welcome=<token>` (14 days; a new link replaces the old one; only its
@@ -942,6 +943,19 @@ an item a login may not see answers 404, and no count includes it. `POST
 default) sets many items at once, all or none, and answers `undo`: posted back as `{undo}`
 it gives each of them the rule it had before, except one changed again since
 (`Store.undo_visibility`). `export-visibility` prints the scene ids not shared with everyone.
+A login can have movies and TV shows only (`users.movies_only`; an admin ticks "Movies and TV shows
+only" under Manage > Logins, also while adding someone). Nothing else here is there for it, whatever
+the rules say: "everyone" and `family` mean the family, and such a login is not among them. Two
+layers hold: `Access.can_see` answers no for anything but `media:`, and before any handler the
+gate in `web/moviesonly.py` refuses (404) every address that is not on its short list, so a new
+route is closed to these logins until somebody adds it there, and to the page's words with it
+(`tests/test_site_movies_only.py` goes through the list of routes in `routes.py`). The lists a page
+or an app starts with (`/api/library`, `/api/items`, `/api/collections`) answer them empty, not 404,
+so that an app lets go of what it kept; an answer with `movies_only: true` makes a page still open
+from before start over, and the first `/api/me` of each session has the browser drop its cache.
+Such a login can't edit or manage (`Store.session_user`), hears no other login's name (Discs and
+requests), and its page (`body.movies-only` in app.css) has Movies and TV as its only place.
+Wherever people choose who sees something, it is not offered (`circle`, `family()` in search.js).
 The Manage page (admins; name menu > "Sharing, logins and server"; addresses `view=sharing`,
 `view=logins`, `view=server`, one place for Back) shows what is shared with whom. It counts
 in the browser, over the library the admin was sent, with `seesIt` in search.js, a copy of

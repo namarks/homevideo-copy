@@ -5,12 +5,14 @@
 // else sees it. The keeper, who looks after the server, sees all of it, so wherever the page
 // says "private" it names them too. The server decides (site/access.py); this only says it.
 
-// me: this login. keeper: the login that sees it all. logins: everyone who can sign in.
-export const CIRCLE = { me: "", keeper: "", logins: [] };
+// me: this login. keeper: the login that sees it all. logins: everyone who can sign in, but
+// for those who have movies and TV shows only (``moviesOnly``: their names): they see none of it.
+export const CIRCLE = { me: "", keeper: "", logins: [], moviesOnly: [] };
 export function setCircle(d, me) {
   CIRCLE.me = me;
   CIRCLE.keeper = (d && d.keeper) || "";
   CIRCLE.logins = d ? d.logins : [];
+  CIRCLE.moviesOnly = (d && d.movies_only) || [];
 }
 
 export const isMine = s => !!s.owner && s.owner.login === CIRCLE.me;
@@ -69,7 +71,9 @@ export function whoSees(s) {
   if (level === "private") return { dark: true, title: `Private: only ${o.name} and you`, note: `${after} Only ${o.name} can share it.` };
   if (level === "family") return { dark: false, title: `${o.name} shared this with everyone`, note: "" };
   // (The keeper and admins are told whom; anyone else only that it was shared with them.)
-  const whom = (o.logins || []).filter(l => l !== o.login && l !== CIRCLE.me).map(nameOf), me = sharedWithMe(s);
+  // (Somebody chosen who has only movies and TV shows since then sees it no more.)
+  const whom = (o.logins || []).filter(l => l !== o.login && l !== CIRCLE.me && CIRCLE.logins.some(u => u.username === l)).map(nameOf), me = sharedWithMe(s);
+  if (!whom.length && !me) return { dark: false, title: `Only ${o.name} and you see this`, note: after };
   return { dark: false, title: `${o.name} shared this with ${listed([...(me ? ["you"] : []), ...whom])}`, note: me ? "" : after };
 }
 
@@ -78,7 +82,7 @@ export function whoSees(s) {
 export const keeperToo = (a, list) => (a.level !== "family" && !a.logins.includes(CIRCLE.keeper) && list.some(isMine) ? keeperName() : "");
 /** Who will see them: "Only you and Walt". */
 export function manySee(a, list) {
-  if (a.level === "family") return "Everyone who signs in";
+  if (a.level === "family") return "Everyone in the family";
   const keep = keeperToo(a, list), all = keep && list.every(isMine);
   const people = listed([...a.logins.map(nameOf), ...(all ? [keep] : [])]);
   return `Only you${people ? ` and ${people}`.replace(/ and (.*) and /, ", $1 and ") : ""}${keep && !all ? ` (and ${keep}, for what you added yourself)` : ""}`;

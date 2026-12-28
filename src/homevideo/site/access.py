@@ -22,6 +22,11 @@ People can carry a rule too (``person:<faces.db person id>``; no rule = everyone
 A login left out of it is never sent that person: not their name on a video, photo
 or document, not their faces, page or place in the family tree (``App.hidden_people``).
 The videos and photos they are in stay as visible as their own rules say.
+
+A login can be for movies and TV shows only (``users.movies_only``). Then nothing else
+here is theirs to see, whatever a rule says: what is shared with everyone is shared with
+the family, not with them. ``Access`` answers so for each item, and before that the
+request handler refuses every address that isn't one of theirs (``web/moviesonly.py``).
 """
 
 from __future__ import annotations
@@ -43,7 +48,8 @@ class Access:
         self.keeper = keeper
         self.user = user or {}
         self.username = self.user.get("username")
-        self.admin = bool(self.user.get("is_admin"))
+        self.movies_only = bool(self.user.get("movies_only"))
+        self.admin = bool(self.user.get("is_admin")) and not self.movies_only
         # (``state``: `Store.visibility_state` from before the rules were read.)
         self._store, self._state, self._latest = store, state, (None, {})
 
@@ -64,7 +70,7 @@ class Access:
         return rule["level"] == "family" or self.username in (rule.get("logins") or [])
 
     def can_see(self, item: str) -> bool:
-        if item in self.deleted:
+        if item in self.deleted or self.movies_only and not item.startswith("media:"):
             return False
         rule, owner = self.rules.get(item), self.owners.get(item)
         if owner is not None:
@@ -79,7 +85,7 @@ class Access:
         """Whether this login chooses who sees the item: its owner, or an admin when
         it is nobody's."""
         owner = self.owners.get(item)
-        if item in self.deleted:
+        if item in self.deleted or self.movies_only:
             return False
         return self.admin and not self.came_since(item) if owner is None else self.username == owner
 
@@ -93,7 +99,8 @@ class Access:
         return self.can_see(f"media:{item_id}")
 
     def hidden_scenes(self) -> frozenset[str]:
-        """Scene ids this login may not see (only scenes with a rule can be)."""
+        """Scene ids this login may not see (only scenes with a rule can be; for a
+        ``movies_only`` login it is all of them: ask that first)."""
         return frozenset(item[6:] for item, rule in self.rules.items()
                          if item.startswith("scene:") and not self.allowed(rule))
 

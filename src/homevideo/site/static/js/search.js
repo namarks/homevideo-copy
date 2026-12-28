@@ -193,8 +193,13 @@ export function sharedWith(s) {
   const level = s.owner ? s.owner.level : s.visibility ? s.visibility.level : itemKind(s) === "video" ? "family" : "";
   return level === "family" ? SHARED[0] : level === "logins" ? SHARED[1] : SHARED[2];
 }
+/** Those of them who can be shared with: not the ones who have movies and TV shows only. */
+export const family = () => SHARING.logins.filter(u => !u.movies_only);
+/** "Vera and Walt": who can sign in for movies and TV shows, and sees nothing that is shared. */
+export const moviesOnly = () => listed(SHARING.logins.filter(u => u.movies_only).map(u => u.display_name));
 /** Whether this login sees it. */
 export function seesIt(u, s) {
+  if (u.movies_only) return false;
   const rule = s.visibility;
   if (s.owner)
     return [s.owner.login, CIRCLE.keeper].includes(u.username) || s.owner.level === "family" || ((rule || s.owner).logins || []).includes(u.username);

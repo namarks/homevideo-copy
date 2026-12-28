@@ -382,7 +382,9 @@ export function showItem(key) {
 
 export function readHash() {
   if (backFromFilters()) return;
-  const p = new URLSearchParams(location.hash.slice(1));
+  let p = new URLSearchParams(location.hash.slice(1));
+  // (For a login that has only those, any other address is Movies.)
+  if (state.user.movies_only && !(["movies", "tv", "discs"].includes(p.get("view")) || p.has("movie") || p.has("show"))) p = new URLSearchParams("view=movies");
   // (An old kind of address: what somebody wrote had a page of its own.)
   if (p.has("writing")) { p.delete("writing"); p.set("kinds", "Documents"); }
   // Forward to a phone's filters: they lie over the place just left. (After a

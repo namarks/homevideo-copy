@@ -4,7 +4,7 @@
 import { accountWho } from "./whoami.js";
 import { $, enc, esc, state } from "./core.js";
 import { api, showLogin, start } from "./session.js";
-import { loadItems, replaceOthers, setPlayList } from "./library.js";
+import { load, loadItems, replaceOthers, setPlayList } from "./library.js";
 import { closeScene, openScene } from "./video.js";
 import { openDialogs, syncAddress } from "./address.js";
 import { openPeople, plural, pp } from "./people.js";
@@ -27,6 +27,7 @@ export async function showWelcome(token) {
     const r = await api(`/api/invite/${enc(token)}`);
     $("#welcome-title").textContent = `Welcome, ${r.display_name.split(" ")[0]}!`;
     $("#welcome-username").textContent = r.username;
+    if (r.movies_only) $("#welcome-what").textContent = "Movies and TV shows to watch.";
     $("#welcome-form").username.value = r.username;
     $("#welcome-form").hidden = false; $("#welcome-bad").hidden = true;
     $("#welcome-form").password.focus();
@@ -276,10 +277,12 @@ function renderUsers(users) {
         <div class="user-head"><b>${esc(u.display_name)}</b><span class="muted">signs in as ${esc(u.username)}</span></div>
         <div class="muted small">${esc(userStatus(u))}</div>
         <div class="user-flags">
-          <label><input type="checkbox" data-flag="can_edit" ${u.can_edit ? "checked" : ""}> Can edit</label>
-          <label><input type="checkbox" data-flag="is_admin" ${u.is_admin ? "checked" : ""} ${u.username === self ? "disabled" : ""}> Can manage people</label>
-          ${"can_watch" in u ? `<label><input type="checkbox" data-flag="can_watch" ${u.can_watch ? "checked" : ""}> Movies and TV shows</label>` : ""}
+          <label><input type="checkbox" data-flag="can_edit" ${u.can_edit && !u.movies_only ? "checked" : ""} ${u.movies_only ? "disabled" : ""}> Can edit</label>
+          <label><input type="checkbox" data-flag="is_admin" ${u.is_admin ? "checked" : ""} ${u.username === self || u.movies_only ? "disabled" : ""}> Can manage people</label>
+          ${"can_watch" in u ? `<label><input type="checkbox" data-flag="can_watch" ${u.can_watch ? "checked" : ""} ${u.movies_only ? "disabled" : ""}> Movies and TV shows</label>` : ""}
+          ${"movies_only" in u && !u.is_admin ? `<label><input type="checkbox" data-flag="movies_only" ${u.movies_only ? "checked" : ""}> Movies and TV shows only</label>` : ""}
         </div>
+        ${u.movies_only ? `<p class="muted small">Sees nothing of the family's: no videos, photos, documents, people or trees, not even what is shared with everyone.</p>` : ""}
         <div class="user-actions">
           ${u.disabled ? "" : `<button type="button" class="${u.has_password ? "" : "primary"}" data-invite>${u.has_password ? "Make a password-reset link" : "Make a welcome link"}</button>`}
           ${u.username === self ? "" : `<button type="button" data-toggle-off>${u.disabled ? "Turn on" : "Turn off"}</button>`}
@@ -322,6 +325,7 @@ setup.push(() => {
     try { await api(`/api/admin/users/${enc(name)}`, { method: "PATCH", body: { [flag]: ev.target.checked } }); }
     catch (e) { ev.target.checked = !ev.target.checked; $("#add-user-msg").textContent = e.message; }
     loadUsers();
+    if (flag === "movies_only") load(true).catch(() => {});  // (who "everyone" is, everywhere on the page)
   });
   $("#admin").addEventListener("click", async ev => {
     const t = ev.target.closest("button");
@@ -387,7 +391,7 @@ setup.push(() => {
     try {
       await busy(btn, "Adding…", async () => {
         const r = await api("/api/admin/users", { method: "POST", body: {
-          display_name: f.display_name.value, username: f.username.value, can_edit: f.can_edit.checked } });
+          display_name: f.display_name.value, username: f.username.value, can_edit: f.can_edit.checked, movies_only: f.movies_only.checked } });
         btn.textContent = "Making the link…";
         const inv = await api(`/api/admin/users/${enc(r.user.username)}/invite`, { method: "POST" });
         f.reset(); delete f.username.dataset.touched;

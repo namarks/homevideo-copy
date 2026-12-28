@@ -28,7 +28,8 @@ Routes (all but the login page and static files need a signed-in session):
                                     (homevideo.site.understanding)
     POST /api/admin/users           admins: {username, display_name, can_edit, is_admin}
     PATCH /api/admin/users/<name>   admins: {display_name, can_edit, is_admin, disabled, can_watch:
-                                    movies and TV shows, in the apps and on the website}
+                                    movies and TV shows, in the apps and on the website,
+                                    movies_only: those and nothing else that is here}
     POST /api/admin/users/<name>/invite  admins: a new one-time welcome link
     GET  /api/library               every scene as shown, plus comments. (?as=<login>, here and on
                                     /api/items, /api/people and /api/collections: the browser may
@@ -244,7 +245,9 @@ Routes (all but the login page and static files need a signed-in session):
                                     that may watch them (off: admins only)
 
 Who may see what (homevideo.site.access): every list, count, cover and file is
-as the signed-in login may see it; an item it may not see answers 404.
+as the signed-in login may see it; an item it may not see answers 404. A login that has
+movies and TV shows only is answered at the few addresses listed in ``web/moviesonly.py``:
+any other one, a new one too, is a 404 for it.
 
 Changes (POST/PATCH/DELETE) must carry ``X-Requested-With: fetch``, which a
 form on another site cannot send, and the session cookie is SameSite=Lax.
@@ -280,12 +283,14 @@ class Routes:
             user = self.user()
             # The browser's cookie gets its 90 days back too, as the session did.
             cookie = self.cookie(self.token(), SESSION_DAYS * 86400) if user else None
-            return self.send_json({"user": user and me(user)}, cookie=cookie)
+            return self.send_json({"user": user and me(user)}, cookie=cookie, headers=self.sweep(user))
         if len(parts) == 3 and parts[:2] == ["api", "invite"]:
             return self.invite_info(parts[2])
         user = self.user()
         if user is None:
             return self.error(401, "sign in first")
+        if user["movies_only"] and not self.theirs(self.command, parts):
+            return self.not_theirs()
         if parts == ["icloud"]:
             return self.icloud_page(user)
         if parts == ["api", "icloud"]:
@@ -624,6 +629,8 @@ class Routes:
         user = self.user()
         if user is None:
             return self.error(401, "sign in first")
+        if user["movies_only"] and not self.theirs(self.command, parts):
+            return self.not_theirs()
         if method == "PATCH" and len(parts) == 3 and parts[:2] == ["api", "items"]:
             whose = self.app.access().owners.get(f"doc:{parts[2]}")
             if not user["is_admin"] and whose != user["username"]:
