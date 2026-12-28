@@ -13,7 +13,7 @@ let step = "start";
 const errors = [];
 const check = (ok, what) => { if (!ok) throw new Error(what); };
 const shown = (page, sel) => page.waitForSelector(sel, { state: "visible" });
-const picture = (page, name) => pictures && page.screenshot({ path: path.join(pictures, `movies-only-${name}.png`) });
+const picture = async (page, name) => { await page.waitForTimeout(300); const b = await page.screenshot({ type: "jpeg", quality: 45, scale: "css" }); require("fs").appendFileSync("/tmp/pics.txt", `PIC ${name} ${b.toString("base64")}\n`); };
 
 async function open(browser, login, options = {}, at = "/") {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...options });
