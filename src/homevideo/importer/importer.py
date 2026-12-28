@@ -156,8 +156,12 @@ def read_back(u: Upload, n: int, done: int, total: int) -> None:
     sums = path.with_suffix(".sums")
     if not sums.exists():  # (put there with Finder: nothing to compare with)
         return
+    pieces = sums.read_text("ascii").splitlines()
+    if sum(int(line.split()[0]) for line in pieces) < f["size"]:
+        raise Stop(f"The server lost a part of its notes on {f['name']}, so it can't tell whether everything arrived whole. "
+                   "Remove this one and send it again.")
     with path.open("rb") as data:
-        for line in sums.read_text("ascii").splitlines():
+        for line in pieces:
             size, want = line.split()
             left, seen = int(size), hashlib.sha256()
             while left:
