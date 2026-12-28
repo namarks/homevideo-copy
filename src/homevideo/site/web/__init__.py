@@ -10,6 +10,8 @@ The handler is one class written in several files, a part per subject:
     faces.py     changes to faces on a video
     people.py    changes from the People page and the family tree
     uploads.py   movies and TV sent to the library, piece by piece
+    phone.py     what an iPhone sends by itself, while the app is closed
+    icloud.py    signing in to iCloud, for a daily copy of someone's photos
     discs.py     the discs still to go in, and requested titles
     files.py     the page's files, keyframes and videos
 
@@ -26,14 +28,16 @@ from .discs import DiscEdits
 from .edits import Edits
 from .faces import FaceEdits
 from .files import Files
+from .icloud import ICloudSignIn
 from .people import PeopleEdits
+from .phone import PhoneSends
 from .plumbing import Plumbing
 from .routes import Routes
 from .uploads import UploadEdits
 
 
-class Handler(Plumbing, Routes, Accounts, Edits, FaceEdits, PeopleEdits, UploadEdits, DiscEdits,
-              Files, BaseHTTPRequestHandler):
+class Handler(Plumbing, Routes, Accounts, Edits, FaceEdits, PeopleEdits, UploadEdits, PhoneSends,
+              ICloudSignIn, DiscEdits, Files, BaseHTTPRequestHandler):
     """One request. ``app`` is set by ``make_handler``."""
 
     app: App

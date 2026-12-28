@@ -15,6 +15,11 @@ class Uploading:
         return self.added is not None and bool(user) and bool(user.get("can_edit")) \
             and (self.added.logins is None or user["username"] in self.added.logins)
 
+    def icloud_said(self, user: dict) -> dict:
+        """What the page needs to know of the daily iCloud copies (homevideo.site.icloud):
+        ``can`` this login have one, and ``stopped``: whose has stopped."""
+        return {"can": self.icloud.can(user), "stopped": self.icloud.attention(user)}
+
     def uploads_payload(self) -> dict:
         found = self.uploads.listed()
         if any(u["stage"] == "added" for u in found):

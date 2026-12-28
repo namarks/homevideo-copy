@@ -509,6 +509,10 @@ def test_what_is_wrong_with_a_file(lib, clips, monkeypatch):
     data[len(data) // 2] ^= 1
     path.write_bytes(data)
     assert "damaged" in message(uid)
+    uid = send([(clips["movie"], {"part": "movie"})], uid="20260101-120004-abcdef")
+    sums = importer.UPLOADS / "ready" / uid / "files" / "01.sums"
+    sums.write_text("".join(line for n, line in enumerate(sums.read_text().splitlines(True)) if n != 1))
+    assert "lost a part of its notes" in message(uid)
     assert "only 5 seconds" in message(send([(clips["extra"], {"part": "movie"})], uid="20260101-120002-abcdef"))
     monkeypatch.setattr(importer, "VIRUSES", Viruses())
     assert "virus" in message(send([(clips["movie"], {"part": "movie"})], uid="20260101-120003-abcdef"))
@@ -696,6 +700,20 @@ def test_a_movie_with_light_versions_stays_as_it_is(lib, clips, tmp_path, monkey
     assert done == []
     importer.add_subtitles(title, True, [])  # (only looking is fine)
     assert done == [(film, True), (extra, True)]
+
+
+def test_subtitles_go_in_in_the_discs_order(lib, clips, monkeypatch):
+    send([(clips["movie"], {"part": "movie"})])
+    importer.step()
+    folder = importer.appletv.IMAGE_SUBS_DIR / "The Long Picnic (1950)"
+    folder.mkdir(parents=True, exist_ok=True)
+    names = ["01.0.eng.sup", "01.2.spa.sup", "01.10.fre.forced.sup", "01.19.spa.sup"]
+    for name in names:
+        (folder / name).touch()
+    given = []
+    monkeypatch.setattr(importer.reading, "put_in", lambda file, saved, look, was: given.append([p.name for p in saved]))
+    importer.add_subtitles("The Long Picnic (1950)", True, [])
+    assert given == [names]
 
 
 def test_signs_of_life(lib, monkeypatch):

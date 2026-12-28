@@ -17,6 +17,7 @@ import { secondScans } from "./stacks.js";
 import { countWords, notInTitle } from "./layout.js";
 import { ownerName, sharedWithMe } from "./owners.js";
 import { inColour } from "./motion.js";
+import { syncFinder } from "./finder.js";
 import { coversOf, decadesOf, leadsOf, listOf, memoryOf, outings, spanLabel } from "./moments.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
@@ -188,7 +189,7 @@ export function renderHome() {
   if (slot.dataset.is !== hero) { slot.dataset.is = hero; slot.innerHTML = hero; }
   document.body.classList.toggle("has-hero", !!hero);
   heroPast();
-  body.innerHTML = `
+  body.innerHTML = `${stoppedHtml()}
       ${section("Pick up where you left off", cont.length ? stepped(`<div class="hrow" data-home-row="continue">${cont.map(contCard).join("")}</div>`) : "", { from: "what you were watching" })}
       ${section(esc(freshSays), fresh, { cls: " hfresh", from: "New from the family" })}
       ${section("Family", facesHtml, { more: `<button type="button" class="link" data-home-go="people-open">Everyone</button><button type="button" class="link" data-home-go="tree-open">Family trees</button>` })}
@@ -199,6 +200,11 @@ export function renderHome() {
   lazyCrops(el);
   fitRows();
 }
+
+/** Whose daily iCloud copy has stopped: said to them, and to who looks after the server. */
+const stoppedHtml = () => ((state.icloud && state.icloud.stopped) || []).map(s => `<p class="add-keep" role="status">${s.you
+  ? `<b>Your iCloud photos aren't being copied any more.</b> <a class="link" href="/icloud">${s.state === "expired" ? "Sign in again" : "See why"}</a>`
+  : `<b>${esc(s.name)}'s iCloud photos aren't being copied any more.</b> ${s.state === "expired" ? "They need to sign in again, on their own iCloud page here." : s.full ? "There is no room left on the server." : "The server keeps trying."}`}</p>`).join("");
 
 // ---- rows that are paged, not dragged ----------------------------------------
 // A row shows as many whole cards as fit (--hn, from the page's width) and has
@@ -346,6 +352,7 @@ export function markPlace() {
 export function syncNav() {
   markPlace();
   markTabs();
+  syncFinder();
   // Anything else open on top (a video, a photo, Account...) hides the bottom bar; a
   // document leaves room for it.
   const over = [...document.querySelectorAll("#scene, #tape, #photo-view:not(.doc-mode), #account, #admin, #photos, #faces")]

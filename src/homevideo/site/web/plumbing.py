@@ -93,7 +93,7 @@ class Plumbing:
 
     def error(self, status: int, message: str):
         if self.command in ("POST", "PATCH", "DELETE") and not getattr(self, "_body_read", True) \
-                and int(self.headers.get("Content-Length") or 0):
+                and (self.headers.get("Transfer-Encoding") or int(self.headers.get("Content-Length") or 0)):
             # Refused before reading what was sent: those bytes would be read
             # as the next request on this connection. Close it instead.
             self.close_connection = True
@@ -167,6 +167,11 @@ class Plumbing:
         for name in (COOKIE, *OLD_COOKIES):
             if cookie.get(name) and cookie[name].value:
                 return cookie[name].value
+        # An iPhone's own background sending (web/phone.py) carries no cookies of ours.
+        if self.path_parts()[:2] == ["api", "phone"]:
+            kind, _, token = (self.headers.get("Authorization") or "").partition(" ")
+            if kind.lower() == "bearer":
+                return token.strip() or None
         return None
 
     def user(self) -> dict | None:
@@ -245,3 +250,9 @@ class Plumbing:
 
     def do_DELETE(self):
         self.changing("DELETE")
+
+    def do_OPTIONS(self):
+        """An iPhone asks this before it sends a photo by itself: whether a file that was cut
+        off can carry on where it stopped. Not here (501): it sends it again from the start."""
+        self.close_connection = True  # (whatever came with the question is not read)
+        self.error(501, "a file is sent whole")

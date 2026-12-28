@@ -38,6 +38,7 @@ browser ── js/*.js ─> /api/*  ─┐
 | The list of movies and TV: names, descriptions, episodes, which file each plays (`serve --media-list`) | one SQLite file beside `site.db` (`site/medialist.py`); the videos in `Movies/` and `TV/` of `--movies-root` | the importer; `fill-media-list` once, `refresh-media-list` now and then; the site only reads it |
 | Movies and TV on their way into the library (`serve --uploads-root`) | one folder each, handed over by a rename (`site/uploads.py`) | the site while it is sent or asks something, the importer in between |
 | What the family adds (`serve --family-root`) | `<login>/Photos and videos/<year>/` and `<login>/Documents/`, under their own names; arriving files in `.sending` (`site/added.py`); whose each is and what was sent: `owners` and `added` in site.db | the site |
+| Sign-ins to iCloud for a daily copy (`serve --icloud-root`), and which photos came already | a folder on the site's computer, for its user only, a folder in it per login (`site/icloud.py`); in no backup | the site and `site/icloud_helper.py` |
 | The discs that go into the library, titles people asked for | `site.db` (`discs`, `title_requests`); how each is getting on is worked out from the library (`site/discs.py`) | the site, `import-discs` once |
 | What the descriptions of the videos mean, as numbers (`serve --meaning`) | `meaning.db` beside `site.db` (`site/meaning.py`) | the site, by itself; delete it and it is made again |
 | What every tool found in the videos, photos and documents: one form for all of it | `understanding.db` beside `site.db` (`site/understanding.py`) | `gather`, run beside the site; the site reads it, and forgets in it what is deleted for good |
@@ -106,6 +107,7 @@ subject (the parts are plain classes that the real one inherits from):
 | `routes.py` | `route_get` and `mutate`: which method answers which address |
 | `accounts.py`, `edits.py`, `faces.py`, `people.py` | what each kind of change does |
 | `uploads.py` | the pieces of a movie being sent, and what is done with an upload |
+| `icloud.py` | signing in to iCloud for a daily copy: its page, which stands apart from the rest, and `/api/icloud` |
 | `discs.py` | Discs and requests: every address of it |
 | `files.py` | the page's files, keyframes, videos |
 | `common.py` | what the parts share (`STATIC`, `NAME_FIELDS`, `name_fault`) |
@@ -195,6 +197,7 @@ the rest. Each file says in its first lines what it holds.
 | `address.js`, `nav.js`, `home.js` | Addresses (`addr`); sections and filter menus; Home, the side menu and tab bar. |
 | `motion.js` | How a picture grows from where it was tapped and goes back, and how pictures arrive (`data-c`: the colour of a photo's place, from `site/colours.py`). |
 | `suggest.js`, `ideas.js` | Under the search, from the first letter: who and what it could be about (`ideas.js` is pure), and what to try when nothing fits. |
+| `finder.js` | The top bar's box where a section can be looked through itself: movies, shows, discs, people, the tree. |
 | `filters.js` | The Filters sheet: the kinds, the filters (`#facets`, drawn by `library.js`), the order, grid or map. |
 | `when.js` | When a photo is from, said by the family: on its details, and for everything just added at once. |
 | `whoami.js` | "Which one is you?": asked once, on a first visit; the same choice on the account sheet. |

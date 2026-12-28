@@ -27,7 +27,7 @@ homevideo = "homevideo.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"homevideo.site" = ["static/*", "static/js/*"]
+"homevideo.site" = ["static/*", "static/js/*", "icloud-requirements.txt"]
 "homevideo.importer" = ["*.swift"]
 
 [tool.pytest.ini_options]

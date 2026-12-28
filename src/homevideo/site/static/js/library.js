@@ -78,6 +78,7 @@ function setLibrary(data) {
   state.moviesForAll = !!data.movies_for_all;
   state.uploadsOn = !!data.uploads;
   state.adding = data.adding || null;  // {backed_up, kinds}: this login may add things of their own
+  state.icloud = data.icloud || null;  // {can, stopped}: daily copies of someone's iCloud photos
   state.requestsNew = data.requests_new || 0;
   deep.on = !!data.words;
   deep.meaning = !!data.meaning;

@@ -177,6 +177,13 @@ def test_second_tracks(tmp_path):
     assert [t.name for t in out] == ["Portuguese", "Portuguese commentary", "Spanish", "Spanish 2", "French (forced)"] and not why
 
 
+def test_a_translation_that_was_timed_on_its_own(tmp_path):
+    mine = [(n * 4 + (1 if n % 4 == 0 else 0), n * 4 + 3, f"otra{n} cosa") for n in range(400)]
+    reading.save_srt(tmp_path / "10.1.spa.srt", mine)
+    out, why = reading.tracks([write(tmp_path, "10.0.spa.srt", [f"linea{n} aqui" for n in range(400)]), tmp_path / "10.1.spa.srt"])
+    assert [t.name for t in out] == ["Spanish", "Spanish 2"] and not why
+
+
 def names_in(mp4):
     """What Apple's player is told: [(name, [marks])] for each track with a name."""
     with mp4.open("rb") as f:

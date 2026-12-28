@@ -82,6 +82,10 @@ class Refused(ValueError):
         self.status, self.more = status, more
 
 
+def _bytes(sums: list[str]) -> int:
+    return sum(int(line.split()[0]) for line in sums)
+
+
 def _norm(title: str) -> str:
     return re.sub(r"[\W_]+", "", re.sub(r"^(the|a|an)\s", "", title.lower().replace("&", "and")))
 
@@ -197,7 +201,7 @@ class Uploads:
     def __init__(self, root: Path, min_free: int = MIN_FREE_BYTES):
         self.root, self.min_free = Path(root), min_free
         self._locks: dict[str, threading.Lock] = {}
-        self._have: dict[tuple[str, int], int] = {}  # bytes that arrived, by upload and file
+        self._have: dict[tuple[str, int], list[str]] = {}  # the lines of its sums, by upload and file
         self._guard = threading.RLock()  # (before an upload's own lock, never after)
         self._posters: dict[str, str] = {}
         self._last: dict[str, tuple[float, dict]] = {}  # when an upload was seen, and how it was
@@ -274,7 +278,7 @@ class Uploads:
         """How much of its n-th file is here: what its sums say, which are written
         after the piece itself."""
         have = self._have.get((folder.name, n))
-        return have if have is not None else sum(int(line.split()[0]) for line in self._sums(folder, file)[0])
+        return _bytes(have if have is not None else self._sums(folder, file)[0])
 
     @staticmethod
     def _sums(folder: Path, file: dict) -> tuple[list[str], bool]:
@@ -287,16 +291,26 @@ class Uploads:
         whole = [line for line in lines if line.endswith("\n")]
         return whole, len(whole) == len(lines)
 
-    def _settle(self, folder: Path, n: int, file: dict) -> int:
-        """``_arrived``, for whoever holds the upload's lock: remembered from here on,
-        and a line that was cut off is taken away."""
+    def _settle(self, folder: Path, n: int, file: dict) -> list[str]:
+        """What a file's sums say, for whoever holds the upload's lock: remembered from here
+        on, and a line that was cut off is taken away."""
         key = (folder.name, n)
         if key not in self._have:
             whole, all_whole = self._sums(folder, file)
             if not all_whole:
                 (folder / "files" / file["file"]).with_suffix(".sums").write_text("".join(whole), "ascii")
-            self._have[key] = sum(int(line.split()[0]) for line in whole)
+            self._have[key] = whole
         return self._have[key]
+
+    def _keep_sums(self, folder: Path, n: int, file: dict) -> None:
+        """A file's sums as they were when its pieces arrived, whatever the share made of them
+        since: the importer goes by them."""
+        lines = self._have.get((folder.name, n))
+        if lines and self._sums(folder, file)[0] != lines:
+            path = (folder / "files" / file["file"]).with_suffix(".sums")
+            part = path.with_suffix(".sums.part")
+            part.write_text("".join(lines), "ascii")
+            os.replace(part, path)
 
     def _describe(self, stage: str, folder: Path) -> dict | None:
         up = self._read(folder / UPLOAD)
@@ -424,7 +438,8 @@ class Uploads:
             files = self._known(folder)["files"]
             if not 0 <= n < len(files):
                 raise Refused("no such file", 404)
-            have = self._settle(folder, n, files[n])
+            lines = self._settle(folder, n, files[n])
+            have = _bytes(lines)
             if at != have:  # (sent twice, or an answer got lost: say where to go on)
                 raise Refused("another piece is next", 409, have=have)
             if have + len(data) > files[n]["size"]:
@@ -436,9 +451,14 @@ class Uploads:
                 out.truncate(have)  # (a piece that was cut off while it was written)
                 out.seek(have)
                 out.write(data)
-            with open(path.with_suffix(".sums"), "a" if have else "w", encoding="ascii") as sums:
-                sums.write(f"{len(data)} {digest}\n")
-            self._have[upload_id, n] = have + len(data)
+            lines = [*lines, f"{len(data)} {digest}\n"]
+            path = path.with_suffix(".sums")
+            # (All of them, over the ones that are there: on a network share "the end" can be an
+            # old one, and a line that was added there went over the one before.)
+            with open(path, "r+b" if path.exists() else "w+b") as sums:
+                sums.write("".join(lines).encode("ascii"))
+                sums.truncate()
+            self._have[upload_id, n] = lines
             return have + len(data)
 
     def finish(self, upload_id: str) -> dict:
@@ -452,6 +472,8 @@ class Uploads:
                          or (folder / "files" / f["file"]).stat().st_size != f["size"]]
                 if short:
                     raise Refused(f"{short[0]} isn't all here yet", 409)
+                for n, f in enumerate(files):
+                    self._keep_sums(folder, n, f)
                 self._hand(folder, "ready")
                 self._forget(upload_id)
         return self.one(upload_id)
