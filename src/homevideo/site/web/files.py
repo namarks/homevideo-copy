@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import mimetypes
+import os
 import re
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -122,16 +123,21 @@ class Files:
 
     def send_file(self, path, ctype: str | None = None, name: str | None = None):
         """A video file (or an item's file: ``ctype``, ``name``), with byte ranges
-        so players can seek."""
+        so players can seek. Its ETag lets a download that was cut off carry on
+        from there: without one, Apple's downloader starts again from nothing."""
         try:
             handle = open(path, "rb")
         except OSError:
             return self.error(503, "file not reachable (is the NAS mounted?)")
         with handle:
-            size = Path(path).stat().st_size
+            stat = os.fstat(handle.fileno())
+            size = stat.st_size
+            etag = f'"{size:x}-{stat.st_mtime_ns:x}"'
             start, end = 0, size - 1
             status = 200
             wanted = self.headers.get("Range")
+            if self.headers.get("If-Range", etag) != etag:
+                wanted = None  # the file changed since that part was fetched: all of it, from the start
             if wanted:
                 m = re.fullmatch(r"bytes=(\d*)-(\d*)", wanted.strip())
                 if not m or (not m.group(1) and not m.group(2)):
@@ -157,6 +163,7 @@ class Files:
                                  f"inline; filename*=UTF-8''{quote(name)}")
                 self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Accept-Ranges", "bytes")
+            self.send_header("ETag", etag)
             self.send_header("Cache-Control", "private, max-age=3600")
             self.send_header("Content-Length", str(end - start + 1))
             if status == 206:
