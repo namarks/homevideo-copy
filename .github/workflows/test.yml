@@ -42,12 +42,3 @@ jobs:
       - run: pytest -q tests/test_site_browser.py
         env:
           SITE_BROWSER_REQUIRED: "1"
-          SITE_BROWSER_PICTURES: site-pictures
-      # What the pages looked like (the demo's made-up library), for whoever reviews the change.
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: site-pictures
-          path: site-pictures
-          if-no-files-found: ignore
-          retention-days: 7

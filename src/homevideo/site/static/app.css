@@ -119,6 +119,7 @@ a { color: inherit; }
 /* A login that has movies and TV shows only: the server sends it nothing else, and the page has no other place. */
 body.movies-only :is(#home-open, #library-open, #people-open, #tree-open, #mine-group, #help-group, #mine-more, #tree-more, #help-more, #movies-more,
   #explain-open, #changes-open, #admin-nav, #account-who, #sharebar, main.results, .q-open, .search > #q, #tabbar [data-go]:not([data-go="me-btn"])) { display: none !important; }
+body.movies-only.in-section #homepage { display: none; }
 /* Movies, TV shows, Discs and requests: one place in the menu, tabs on its pages. */
 .watch-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--chip); }
 .watch-tabs button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; border-radius: 9px; min-height: 38px; padding: 0 16px;
