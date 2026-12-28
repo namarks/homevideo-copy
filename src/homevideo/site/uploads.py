@@ -453,15 +453,14 @@ class Uploads:
                 out.truncate(have)  # (a piece that was cut off while it was written)
                 out.seek(have)
                 out.write(data)
-            line = f"{len(data)} {digest}\n"
+            lines = [*lines, f"{len(data)} {digest}\n"]
             path = path.with_suffix(".sums")
-            # (At its own place, not at "the end": on a network share that can be an old one, and
-            # the line before was written over.)
-            with open(path, "r+b" if have and path.exists() else "w+b") as sums:
-                sums.seek(sum(map(len, lines)))
-                sums.write(line.encode("ascii"))
+            # (All of them, over the ones that are there: on a network share "the end" can be an
+            # old one, and a line that was added there went over the one before.)
+            with open(path, "r+b" if path.exists() else "w+b") as sums:
+                sums.write("".join(lines).encode("ascii"))
                 sums.truncate()
-            self._have[upload_id, n] = [*lines, line]
+            self._have[upload_id, n] = lines
             return have + len(data)
 
     def finish(self, upload_id: str) -> dict:

@@ -138,11 +138,11 @@ def test_a_share_that_loses_a_line_of_the_sums(uploads):
     pieces = [b"01", b"23", b"45", b"67", b"89"]
     lines = [f"2 {hashlib.sha256(p).hexdigest()}\n" for p in pieces]
     for n, piece in enumerate(pieces):
-        if n == 3:  # (an old copy of the file comes back: the next line keeps its own place)
+        if n == 3:  # (an old copy of the file comes back: the next piece puts it right)
             sums.write_text("".join(lines[:2]))
         uploads.add_piece(up["id"], 0, 2 * n, piece, None)
         if n == 3:
-            assert sums.read_bytes()[-len(lines[3]):] == lines[3].encode() and sums.stat().st_size == 4 * len(lines[3])
+            assert sums.read_text() == "".join(lines[:4])
     sums.write_text("".join(lines[:3] + lines[4:]))  # (and once more after the last)
     assert uploads.finish(up["id"])["stage"] == "ready"
     folder = uploads.root / "ready" / up["id"] / "files"
