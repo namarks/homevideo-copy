@@ -45,6 +45,8 @@ def adding(site, tmp_path):  # noqa: F811
         app.items = Items(app.store, [], tmp_path / "cache")
     app.items.roots.append(root.resolve())
     app.added = Added(root, app.store, app.faces, app.photos, min_free=0, items=app.items)
+    # (Each test says itself when a video's copy is made: test_a_video_that_just_came…)
+    app.photos.make_ready = lambda media_id: None
     app.photos.catalog()
     return app, base, root
 
@@ -650,3 +652,28 @@ def test_it_is_said_whether_a_file_knows_when_it_is_from(adding, monkeypatch):
     monkeypatch.setattr(added_mod, "dates_taken", lambda paths, **how: dict.fromkeys(paths, "2019-05-06T10:00:00")
                         if how.get("guess") is False else real(paths, **how))
     assert _add(walt, base, "Phone.jpg", _jpeg() + b"0")[1]["dated"] is True
+
+
+@needs_ffmpeg
+def test_a_video_that_just_came_is_made_ready_to_play(adding, tmp_path):
+    """Whoever it is shared with can play it at once, not only after the night's job. One
+    that this server fetched itself (a whole library at a time) waits for that."""
+    app, base, _ = adding
+    del app.photos.make_ready
+    walt, movie = _login(base, "walt"), _movie(tmp_path)
+    code, out = _add(walt, base, "IMG_9.mov", movie, level="family")
+    assert code == 200
+    photo = app.photos.catalog()[int(out["key"][6:])]
+    until = time.time() + 30
+    while app.photos.play_copy(photo) is None and time.time() < until:
+        time.sleep(0.05)
+    assert app.photos.play_copy(photo) is not None
+    asked = []
+    app.photos.clip = lambda photo, **kw: asked.append(photo["id"])
+
+    def fetch(path, _):
+        data = movie + b"2"
+        path.write_bytes(data)
+        return {"size": len(data), "head": hashlib.sha256(data).hexdigest(),
+                "pieces": [[len(data), hashlib.sha256(data).hexdigest()]]}
+    assert "key" in app.added.bring("walt", "IMG_10.mov", len(movie) + 1, None, fetch) and asked == []

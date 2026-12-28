@@ -335,3 +335,27 @@ def test_faces_version_is_asked_once_by_a_burst():
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         got = list(pool.map(ask, range(4)))
     assert sorted(got) == [(4,), (5,), (6,), (7,)]
+
+
+def test_a_television_gets_a_larger_picture_when_there_is_room(tmp_path, monkeypatch):
+    """``screen``: the site's own, never Immich's; the usual large one while the disk is
+    short of room; and gone with the photo."""
+    from homevideo.site import photos as photos_mod
+    asset = "0a1b2c3d-1111-2222-3333-444455556666"
+    faces, root, _, mid = _setup(tmp_path, asset)
+    preview = tmp_path / "thumbs" / "owner-1" / asset[:2] / asset[2:4] / f"{asset}_preview.jpeg"
+    preview.parent.mkdir(parents=True)
+    preview.write_bytes(b"\xff\xd8")
+    photos = Photos(faces, [root], tmp_path / "cache", immich_thumbs=tmp_path / "thumbs")
+    photo, made = photos.catalog()[mid], []
+    real = photos_mod.make_jpeg
+    monkeypatch.setattr(photos_mod, "make_jpeg", lambda src, out, edge: made.append(edge) or real(src, out, edge))
+    monkeypatch.setattr(photos_mod, "SCREEN_FREE", 1 << 60)
+    assert photos.picture(photo, "screen") == preview and made == []
+    monkeypatch.setattr(photos_mod, "SCREEN_FREE", 0)
+    screen = photos.picture(photo, "screen")
+    assert screen == photos.cached(photo, "screen") and screen.exists() and made == [2880]
+    monkeypatch.setattr(photos_mod, "SCREEN_FREE", 1 << 60)  # (one that is made stays in use)
+    assert photos.picture(photo, "screen") == screen
+    photos.forget(mid)
+    assert not screen.exists()

@@ -764,6 +764,9 @@ class Added:
         with self.faces.connect(write=True) as db:
             db.execute("UPDATE media SET hidden = 0 WHERE id = ?", (mid,))
         self.photos.take_in(mid)
+        # (Not one of a whole library that this server fetches itself: the night's job makes those.)
+        if about["kind"] == "video" and not about.get("brought"):
+            self.photos.make_ready(mid)
         return f"photo:{mid}"
 
     def _as_document(self, username: str, sent: str, about: dict, known: str | None) -> str:

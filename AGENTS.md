@@ -346,6 +346,10 @@ thing, so it is never seen by more people than its owner said. A file goes up in
 movie's (`POST /api/add`, `/api/add/<id>?at=`, `/api/add/<id>/finish`) and lands under a
 readable name: `DIR/<login>/Photos and videos/<year>/`, `DIR/<login>/Documents/`; what is
 still arriving is in `DIR/.sending`. DIR is never created by the site (an unmounted share).
+"Put them in an album?" on the same page (add.js, `albumHtml`): a new album or one that is
+there; each file is put in it (`POST /api/albums/<n>`) as soon as it has arrived. The album
+gives nobody the right to see anything: each login finds in it what it may see. A video that
+was added gets its copy for playing at once (`Photos.make_ready`), not at night.
 Until there is a second copy of DIR (`--family-backed-up` says there is), the page tells
 people to keep their own. The file input has no `accept`: with one, an iPhone sends a
 converted copy instead of the photo itself. Faces are not looked for in added photos yet.
@@ -1034,7 +1038,8 @@ Photos (`serve --photos-root DIR` [repeatable] `--photo-cache DIR`, needs
 `--faces`): the pictures faces.db knows under those folders (`media` kind image,
 not Live Photo motion halves), newest first (`GET /api/photos?person=&show=
 &offset=&limit=`), served as JPEGs made once and cached (`/media/photo/<id>/thumb`
-480 px, `/large` 2048 px; `sips` on a Mac, which reads HEIC, else ffmpeg), never
+480 px, `/large` 1600 px, and `/screen` 2880 px for a television, made only when one asks
+and while the disk has room; `sips` on a Mac, which reads HEIC, else ffmpeg), never
 the original. A Live Photo (a hidden motion-half video row in the same folder
 with the same name, maybe `_HEVC`) carries `live` in `/api/items` and `/api/photos`
 rows and `/api/photo/<id>`; `/media/photo/<id>/live` serves its motion as an H.264

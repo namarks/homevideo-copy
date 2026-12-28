@@ -17,6 +17,8 @@ import { sum } from "./uploads.js";
 import { partialDate } from "./search.js";
 import { refresh, setScenes } from "./library.js";
 import { fmtPartial } from "./people.js";
+import { col, collectionsChanged, fetchCollections, showAlbum } from "./albums.js";
+import { isStack } from "./stacks.js";
 import { HOW, sayWhen } from "./when.js";
 
 // What this file does once every file is loaded: main.js runs these, file by
@@ -30,8 +32,10 @@ const PIECE_TIME = 5 * 60 * 1000;
 const WHOLE = 64 * 1024 * 1024;  // up to here a file is read at once, to compare it with one that is there
 // step: "pick" | "who" | "send" | "done". files: [{file, name, kind, url, have, state: "" |
 // "in" | "again" | "no", why, key: what the site calls it now,
-// asks: it does not say when it is from; said: they did}]. who: "" until they say, then private | logins | family.
-export const ad = { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, session: 0, when: "" };
+// asks: it does not say when it is from; said: they did; placed: it is in the album}].
+// who: "" until they say, then private | logins | family. album: "" | an album's id | "new"
+// (called ``title``); it stays for what they add next, as a trip's album is filled day by day.
+export const ad = { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, session: 0, when: "", album: "", title: "", wrong: "" };
 
 const extOf = name => (/\.[a-z0-9]{1,8}$/i.exec(name) || [""])[0].toLowerCase();
 const kindOf = name => Object.entries(state.adding.kinds).find(([, exts]) => exts.includes(extOf(name)))?.[0];
@@ -57,7 +61,7 @@ function closeAdd() {
 
 function startOver() {
   for (const f of ad.files) if (f.url) URL.revokeObjectURL(f.url);
-  Object.assign(ad, { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, when: "" });
+  Object.assign(ad, { step: "pick", files: [], left: [], who: "", logins: [], note: "", stop: false, when: "", wrong: "" });
 }
 
 /** What the ways in say: while something is being sent, how far it is (``short``: the tab bar). */
@@ -136,10 +140,28 @@ function whoPageHtml() {
       ${ad.who === "logins" ? `<div class="add-people">${keeperName() ? `<p class="muted">You and ${esc(keeperName())} always can.</p>` : ""}${people.map(u =>
         `<label class="who-row"><input type="checkbox" value="${esc(u.login)}"${ad.logins.includes(u.login) ? " checked" : ""}> ${esc(u.name)}</label>`).join("")}</div>` : ""}
     </div>
+    ${albumHtml()}
     <button type="button" class="primary add-big" data-add="send"${sayYes() ? "" : " disabled"}>${esc(sayYes() || (ad.who === "logins" ? "Pick someone first" : "Choose who can see them first"))}</button>
     <p class="muted">You can change who sees something at any time.</p>
     ${keepYours()}`;
 }
+
+const albumNow = () => col.albums.find(a => String(a.id) === ad.album);
+/** The albums that things can be put in here (a stack of documents is filled from its documents). */
+const albums = () => col.albums.filter(a => !isStack(a) || a === albumNow());
+function albumHtml() {
+  if (!state.user.can_edit) return "";
+  if (ad.album && ad.album !== "new" && !albumNow()) ad.album = "";  // (it is gone meanwhile)
+  const option = (value, label) => `<option value="${esc(value)}"${ad.album === value ? " selected" : ""}>${esc(label)}</option>`;
+  return `<div class="add-album"><h2><label for="add-album">Put ${ad.files.length === 1 ? "it" : "them"} in an album?</label></h2>
+    <select id="add-album">${option("", "No album")}${albums().map(a => option(String(a.id), a.title)).join("")}${option("new", "+ New album")}</select>
+    ${ad.album === "new" ? `<input id="add-album-title" maxlength="80" placeholder="What is it called?" aria-label="The new album's name" autocomplete="off" value="${esc(ad.title)}">` : ""}
+    ${ad.album ? `<p class="muted" id="add-album-who">${esc(albumSees())}</p>` : ""}
+    <p class="login-error" id="add-album-msg" role="alert">${esc(ad.wrong)}</p></div>`;
+}
+/** An album shows each person only what they may see, which is not what everyone expects of one. */
+const albumSees = () => (ad.who === "private" ? `In the album too, ${onlyYou()} see ${ad.files.length === 1 ? "it" : "them"}. Choose who else can above.`
+  : "Whoever can see them finds them in the album.");
 
 function sendHtml() {
   const total = ad.files.reduce((n, f) => n + f.file.size, 0) || 1, have = ad.files.reduce((n, f) => n + (f.state ? f.file.size : f.have), 0);
@@ -164,15 +186,27 @@ function whenAsk() {
     <p class="login-error" id="add-when-msg" role="alert"></p></form>`;
 }
 
+/** Whether they are in the album, and what to do about those that are not. */
+function placedHtml(here) {
+  const a = ad.album && here.length && albumNow();
+  if (!a) return "";
+  const out = here.filter(f => !f.placed).length;
+  return out ? `<div class="add-left"><b>${out === here.length ? (out === 1 ? "It is" : "They are") : `${out} of them ${out === 1 ? "is" : "are"}`} not in “${esc(a.title)}” yet</b>
+      <button type="button" class="pillbtn" data-add="place">Try again</button></div>`
+    : `<p class="who-line">In the album “${esc(a.title)}”</p>`;
+}
+
 function doneHtml() {
   const inn = ad.files.filter(f => f.state === "in"), again = ad.files.filter(f => f.state === "again"), not = ad.files.filter(f => !f.state || f.state === "no");
   return `<h2>${inn.length ? `✓ ${esc(words(inn))} added` : again.length && !not.length ? "Already here" : "Nothing was added"}</h2>
     ${inn.length ? `<p class="who-line${ad.who === "private" ? " private" : ""}">${ad.who === "private" ? `<span aria-hidden="true">🔒</span> ` : ""}${esc(whoNow())}</p>` : ""}
+    ${placedHtml([...inn, ...again])}
     ${whenAsk()}
     ${again.length ? `<p>You had added ${esc(words(again))} before. ${again.length === 1 ? "It is" : "They are"} still there, and who sees ${again.length === 1 ? "it" : "them"} has not changed.</p>` : ""}
     ${not.length ? `<div class="add-left"><b>${esc(words(not))} not added</b><ul>${not.slice(0, 20).map(f => `<li>${esc(f.name)}: ${esc(f.why || "stopped before it was sent")}</li>`).join("")}</ul>${not.length > 20 ? `<p>and ${not.length - 20} more</p>` : ""}
       <button type="button" class="pillbtn" data-add="retry">Try ${not.length === 1 ? "it" : "these"} again</button></div>` : ""}
-    ${inn.length || again.length ? `<button type="button" class="primary add-big" data-add="see">See my things</button>` : ""}
+    ${inn.length || again.length ? ad.album && albumNow() && [...inn, ...again].some(f => f.placed) ? `<button type="button" class="primary add-big" data-add="album">See the album</button>`
+      : `<button type="button" class="primary add-big" data-add="see">See my things</button>` : ""}
     <button type="button" class="pillbtn add-big" data-add="more">Add more</button>
     ${inn.length ? keepYours() : ""}`;
 }
@@ -187,14 +221,43 @@ async function stayAwake(on) {  // (a phone that goes to sleep stops sending)
   } catch (e) { awake = null; }
 }
 
+/** The album they asked for, there before the first file is: each goes in as it arrives, so
+ * whoever follows it sees them come, and what has arrived is in it if this page is closed. */
+async function albumReady() {
+  if (ad.album !== "new") return true;
+  const title = ad.title.replace(/\s+/g, " ").trim();
+  ad.wrong = title ? "" : "Give the album a name, or choose No album.";
+  if (title) {
+    try {
+      const r = await api("/api/albums", { method: "POST", body: { title, description: "" } });
+      col.albums = [...col.albums, r.album];
+      Object.assign(ad, { album: String(r.id), title: "" });
+    } catch (e) { ad.wrong = e.message; }
+  }
+  if (!ad.wrong) return true;
+  render();
+  const name = $("#add-album-title");
+  if (name) name.focus();
+  return false;
+}
+async function place(f) {
+  if (!ad.album || !f.key || f.placed) return;
+  // (Not in it is no reason to say that a file did not arrive: it is said by itself.)
+  try { f.placed = (await ask(`/api/albums/${enc(ad.album)}`, json({ add: [f.key] }))).ok; } catch (e) { f.placed = false; }
+}
+async function placed() {
+  if (ad.album) { await fetchCollections(); collectionsChanged(() => refresh(false)); }
+}
+
 async function sendAll() {
+  if (!await albumReady()) return;
   ad.step = "send"; ad.stop = false; ad.note = "";
   render(); stayAwake(true);
   const queue = ad.files.filter(f => f.state !== "in" && f.state !== "again");
   for (const f of queue) { f.state = ""; f.why = ""; f.have = 0; }
   const worker = async () => {
     for (let f; !ad.stop && (f = queue.shift());) {
-      try { f.state = await sendOne(f); }
+      try { f.state = await sendOne(f); await place(f); }
       catch (e) { f.state = ad.stop ? "" : "no"; f.why = ad.stop ? "" : e.message; }
       if (ad.step === "send") render();
     }
@@ -204,6 +267,7 @@ async function sendAll() {
   for (const f of ad.files) if (!f.state) f.why = ad.note.startsWith("you were") ? ad.note : "";
   ad.step = "done"; ad.note = "";
   await loadItems(true);
+  await placed();
   render();
 }
 
@@ -297,11 +361,23 @@ setup.push(() => {
     const what = t.dataset.add;
     if (what === "files") picker.click();
     else if (what === "over" || what === "more") { startOver(); render(); }
-    else if (what === "send" || what === "retry") sendAll();
+    else if (what === "send" || what === "retry") { t.disabled = true; sendAll(); }
+    else if (what === "place") {
+      t.disabled = true; ad.stop = false;
+      (async () => { for (const f of ad.files) await place(f); await placed(); render(); })();
+    }
+    else if (what === "album") { const a = albumNow(); closeAdd(); if (a) showAlbum(a.title); }
     else if (what === "stop") { ad.stop = true; t.disabled = true; t.textContent = "Stopping…"; }
     else if (what === "see") { const only = ad.files.some(f => f.state === "again") ? "" : ad.who === "private" ? "Private" : "Shared by me"; closeAdd(); showMine(only); }
   });
+  body.addEventListener("input", ev => { if (ev.target.id === "add-album-title") ad.title = ev.target.value; });
   body.addEventListener("change", ev => {
+    if (ev.target.id === "add-album") {
+      ad.album = ev.target.value; ad.wrong = "";
+      render();
+      $(ad.album === "new" ? "#add-album-title" : "#add-album").focus();
+      return;
+    }
     if (ev.target.type !== "checkbox") return;
     ad.logins = [...body.querySelectorAll(".add-people input:checked")].map(i => i.value);
     const value = ev.target.value;

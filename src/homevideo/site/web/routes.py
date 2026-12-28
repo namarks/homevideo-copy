@@ -209,7 +209,8 @@ Routes (all but the login page and static files need a signed-in session):
     GET  /media/recipe/<name>/thumb|large[/<n>]   a recipe's (n-th) picture as a JPEG
     GET  /media/recipe/<name>/file/<file>   one of a recipe's pictures, as it is
     GET  /api/photos?person=&show=&offset=&limit=   photos this login may see (serve --photos-root)
-    GET  /media/photo/<id>/thumb|large   a photo as a JPEG (made once, cached); a video's
+    GET  /media/photo/<id>/thumb|large|screen   a photo as a JPEG (made once, cached;
+                                         screen: for a television); a video's
                                          picture with ?t=<ms> is that frame's or a 404
     GET  /media/photo/<id>/live          a Live Photo's motion as an MP4 (made once, cached)
     GET  /api/photo/<id>/clip            the version of a phone video this browser gets (?plays=mov,hevc,big:
