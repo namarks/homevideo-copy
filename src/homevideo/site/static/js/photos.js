@@ -76,7 +76,7 @@ async function fillVisLogins(box) {
   const span = box.querySelector(".vis-logins");
   const chosen = new Set((span.dataset.visChosen || "").split(",").filter(Boolean));
   const logins = await visLogins();
-  span.innerHTML = logins.filter(u => u.username !== state.user.username).map(u =>
+  span.innerHTML = logins.filter(u => u.username !== state.user.username && !u.movies_only).map(u =>
     `<label class="check small"><input type="checkbox" value="${esc(u.username)}"${chosen.has(u.username) ? " checked" : ""}> ${esc(u.display_name)}</label>`).join("")
     + ` <button type="button" class="pillbtn" data-vis-save>Save</button>`;
 }

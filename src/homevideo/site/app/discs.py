@@ -58,7 +58,9 @@ class Discs:
                 "search": self.uploads is not None}
 
     def _requests_out(self, asked, discs, shelf, uploads, user: dict) -> list[dict]:
-        names = {u["username"]: u["display_name"] for u in self.store.users()}
+        # (A login that has movies and TV shows only is told of its own wishes, not who else is here.)
+        names = {u["username"]: u["display_name"] for u in self.store.users()
+                 if not user.get("movies_only") or u["username"] == user["username"]}
         out = []
         for r in asked:
             item = find(r, shelf)
@@ -68,7 +70,8 @@ class Discs:
                         "item": item and item["id"], "disc": disc and disc["id"],
                         "disc_picture": bool(disc and disc["picture"]),
                         "have": sum(item["have"].values()) if item and r["kind"] == "tv" else None,
-                        "people": [names.get(p, p) for p in r["people"]], "mine": user["username"] in r["people"]})
+                        "people": [names.get(p, p) for p in r["people"]
+                                   if p in names or not user.get("movies_only")], "mine": user["username"] in r["people"]})
         # Open ones first, the most wanted at the top; then what is in, the newest first.
         last = {"library": 1, "no": 2}
         return sorted(out, key=lambda r: (last.get(r["state"], 0),

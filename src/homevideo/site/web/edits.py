@@ -227,6 +227,9 @@ class Edits:
         login, name, pid = data.get("login"), data.get("name"), None
         if not isinstance(login, str):
             return self.error(400, "login says whom to share with")
+        whom = self.app.store.get_user(login) if name is not None else None
+        if whom and whom["movies_only"]:
+            return self.error(400, f"{whom['display_name']} has movies and TV shows only.")
         if name is not None:
             pid = self.app.people_index()["ids"].get(name_key(name))
             if pid is None:

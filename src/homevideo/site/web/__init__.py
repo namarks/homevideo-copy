@@ -14,6 +14,7 @@ The handler is one class written in several files, a part per subject:
     icloud.py    signing in to iCloud, for a daily copy of someone's photos
     discs.py     the discs still to go in, and requested titles
     files.py     the page's files, keyframes and videos
+    moviesonly.py  the few addresses of a login that has movies and TV shows only
 
 ``common.py`` holds what they share and imports none of them.
 """
@@ -29,6 +30,7 @@ from .edits import Edits
 from .faces import FaceEdits
 from .files import Files
 from .icloud import ICloudSignIn
+from .moviesonly import MoviesOnly
 from .people import PeopleEdits
 from .phone import PhoneSends
 from .plumbing import Plumbing
@@ -37,7 +39,7 @@ from .uploads import UploadEdits
 
 
 class Handler(Plumbing, Routes, Accounts, Edits, FaceEdits, PeopleEdits, UploadEdits, PhoneSends,
-              ICloudSignIn, DiscEdits, Files, BaseHTTPRequestHandler):
+              ICloudSignIn, DiscEdits, Files, MoviesOnly, BaseHTTPRequestHandler):
     """One request. ``app`` is set by ``make_handler``."""
 
     app: App

@@ -861,6 +861,9 @@ def main(argv: list[str] | None = None) -> int:
         except KeyError:
             print(f"error: no login {args.username}", file=sys.stderr)
             return 2
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         print(f"{args.username.lower()} is {'no longer ' if args.off else ''}an admin")
         return 0
     if args.command == "user":
@@ -878,6 +881,7 @@ def main(argv: list[str] | None = None) -> int:
         for user in store.users():
             flags = ["edit" if user["can_edit"] else "view"]
             flags += ["admin"] * bool(user["is_admin"]) + ["off"] * bool(user["disabled"])
+            flags += ["movies only"] * bool(user["movies_only"])
             flags += ["no password yet"] * (not user["has_password"])
             print(f"{user['username']}\t{user['display_name']}\t{', '.join(flags)}")
         return 0

@@ -121,7 +121,8 @@ class Plumbing:
         if not isinstance(data, dict):
             self.error(400, "expected a JSON object")
             return None
-        if not names:
+        # (A movies-only login is told nothing about names either, not even which there are.)
+        if not names or self.app.movies_only():
             return data
         # People given by id are named first: the rest of the request reads the
         # name each of them goes by now, as if the page had sent that.

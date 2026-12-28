@@ -4,7 +4,7 @@
 // It says what the server does (site/access.py), so a change to who sees what changes this
 // too. For the keeper the words are their own: they see what the others keep private.
 
-import { CIRCLE, everyone, keeperName, onlyYou, others } from "./owners.js";
+import { CIRCLE, everyone, keeperName, listed, onlyYou, others } from "./owners.js";
 import { SHARING, neverShared } from "./search.js";
 import { $, esc, state } from "./core.js";
 import { closeSheet, openSheet } from "./account.js";
@@ -36,6 +36,7 @@ export function openExplain() {
       <li>What you add is yours. Only you can share it, stop sharing it${adding ? " or delete it" : ""}.</li>
       ${adding ? `<li>Deleted something by mistake? You can get it back for ${adding.days} days, from "Recently deleted" in My things.</li>` : ""}
       <li>Only people with a family login can get in. Nobody else can see anything here.</li>
+      ${CIRCLE.moviesOnly.length ? `<li>${esc(listed(CIRCLE.moviesOnly))} can sign in for movies and TV shows only, and ${CIRCLE.moviesOnly.length > 1 ? "see" : "sees"} none of this, not even what everyone in the family sees.</li>` : ""}
       ${adding && !adding.backed_up ? "<li>Keep your own copies too. There is only one copy of what you put here for now.</li>" : ""}
     </ul>
     ${adding ? `<button type="button" class="primary add-big" data-ex-add>Add photos or documents</button>` : ""}</div>`;

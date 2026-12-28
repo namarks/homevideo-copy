@@ -32,7 +32,7 @@
   <img class="door-pic" src="/static/welcome.svg?v=__SITE_VERSION__" alt="">
   <form id="welcome-form" class="login-card" autocomplete="on">
     <h1 id="welcome-title">Welcome</h1>
-    <p class="welcome-text">This is __SITE_WHOSE__ home videos. Choose a password and you're in. Your phone can remember it for you.</p>
+    <p class="welcome-text"><span id="welcome-what">This is __SITE_WHOSE__ home videos.</span> Choose a password and you're in. Your phone can remember it for you.</p>
     <input type="text" name="username" autocomplete="username" hidden>
     <p class="welcome-text">Your sign-in name is <b id="welcome-username"></b>.</p>
     <label>New password (at least 8 characters)<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
@@ -171,6 +171,8 @@
     <button type="button" data-go="people-open" id="tab-people"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c2.5 1 4 3 4 5.5"/></svg>People</button>
     <button type="button" data-go="add-open" id="tab-add" class="tab-add" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span id="tab-add-t">Add</span></button>
     <button type="button" data-go="tree-open" id="tab-tree"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"/></svg>Trees</button>
+    <button type="button" data-watch="movies" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 9h18M8 5l-2 4M13 5l-2 4M18 5l-2 4"/></svg>Movies</button>
+    <button type="button" data-watch="shows" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h18v12H3zM8 3l4 4 4-4"/></svg>TV shows</button>
     <button type="button" data-go="me-btn"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button>
   </nav>
 </div>
@@ -375,6 +377,7 @@
       <label>Their name<input name="display_name" placeholder="First Last" required></label>
       <label>Sign-in name<input name="username" placeholder="josephine" autocapitalize="none" spellcheck="false" required></label>
       <label class="show-pw"><input type="checkbox" name="can_edit" checked> Can edit names, dates and places</label>
+      <label class="show-pw" id="add-user-films" hidden><input type="checkbox" name="movies_only"> Movies and TV shows only, nothing of the family's</label>
       <button type="submit">Add and make a welcome link</button>
       <p class="login-error" id="add-user-msg" role="alert"></p>
     </form>

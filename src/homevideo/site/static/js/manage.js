@@ -3,7 +3,7 @@
 // (The logins themselves, and the site's name, are in account.js.)
 
 import {
-  CLUTTER_KEYS, KIND_LABELS, MANAGE_TABS, SHARED, SHARING, THEIRS, itemKind, photoShown, seenBy, seesIt,
+  CLUTTER_KEYS, KIND_LABELS, MANAGE_TABS, SHARED, SHARING, THEIRS, family, itemKind, moviesOnly, photoShown, seenBy, seesIt,
   setSharing, sharedWith, typeOf
 } from "./search.js";
 import { $, esc, state } from "./core.js";
@@ -37,7 +37,7 @@ export function openManage(tab) {
   }
   if (!was) openSheet("#admin");
   if (tab === "sharing") openSharing();
-  else if (tab === "logins") { $("#admin-link-box").hidden = true; $("#add-user-msg").textContent = ""; loadUsers(); }
+  else if (tab === "logins") { $("#admin-link-box").hidden = true; $("#add-user-msg").textContent = ""; $("#add-user-films").hidden = !state.moviesOn; loadUsers(); }
   else openServer();
   syncAddress();
 }
@@ -78,6 +78,7 @@ function renderSharing() {
   const theirs = all.filter(s => sharedWith(s) === THEIRS);
   const open = clutter.filter(s => sharedWith(s) !== SHARED[2]).length;
   const people = SHARING.logins.map(u => {
+    if (u.movies_only) return `<li data-mg-films="${esc(u.username)}"><b>${esc(u.display_name)}</b><span>Movies and TV shows only</span></li>`;
     const sees = all.filter(s => seesIt(u, s));
     return `<li><b>${esc(u.display_name)}</b><span>${sees.length ? esc(countWords(sees)) : "Nothing yet"}</span>
         ${u.can_watch ? `<small class="muted">Movies and TV shows${state.moviesForAll || u.is_admin ? "" : " in the apps only"}</small>` : ""}
@@ -90,6 +91,7 @@ function renderSharing() {
     <section class="mg-box"><h2>What is shared</h2>
       <p class="muted small">Tap a number to see them in the library.</p>
       ${what}
+      ${moviesOnly() ? `<p class="muted small">Everyone means everyone in the family. ${esc(moviesOnly())} can only see movies and TV shows, whatever is shared here.</p>` : ""}
       ${theirs.length ? `<p class="muted small">Not counted: ${esc(countWords(theirs))} that others keep private. You see them because you look after the server, and only they can share them. <button type="button" class="link" data-mg-shared="${esc(THEIRS)}">Show</button></p>` : ""}
       ${clutter.length ? `<p class="muted small">Not counted: ${esc(countWords(clutter))} filed as repeats, screenshots and other clutter${open ? `, ${open.toLocaleString()} of them shared` : ""}.</p>` : ""}
       ${state.photosOn && !state.itemsSettled ? `<p class="muted small">Photos are still being gathered.</p>` : ""}
@@ -103,9 +105,9 @@ function renderSharing() {
       <p class="muted small">${SHARING.photos ? "On: the others see what was shared with them, and nothing else."
         : `Off: nobody else sees any, even shared ones, except what someone added themselves and shared. ${waiting ? `${many(waiting, "photo or phone video", "photos and phone videos")} would show once you turn this on.` : "None are shared yet, so turning this on shows nobody anything new."}`}</p>
     </section>` : ""}
-    ${state.photosOn && SHARING.logins.some(u => !u.is_admin) ? `<section class="mg-box"><h2>Photos they are in</h2>
+    ${state.photosOn && family().some(u => !u.is_admin) ? `<section class="mg-box"><h2>Photos they are in</h2>
       <p class="muted small">Let someone see the photos they are in, new ones too, without picking each one. A photo counts once somebody has confirmed their face in it, not when the site only guesses. Screenshots, documents and repeats are left out, and where you chose who can see a photo, that stays.${SHARING.photos ? "" : " They stay hidden until you turn on the switch above."}</p>
-      <ul class="mg-follows">${SHARING.logins.filter(u => !u.is_admin).map(followRow).join("")}</ul>
+      <ul class="mg-follows">${family().filter(u => !u.is_admin).map(followRow).join("")}</ul>
       <datalist id="mg-follow-names">${state.vocab.names.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
     </section>` : ""}
     <p id="mg-msg" class="login-error" role="status"></p>`;

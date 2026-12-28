@@ -227,4 +227,4 @@ console.log(JSON.stringify(out));
     assert out["filed"] == [True, "Everyone"]
     assert out["many"] == [
         "Only you and Ben", "Only you, Walt and Ben", "Only you", "Only you (and Ben, for what you added yourself)",
-        "Only you, Flora and Walt", "Only you and Ben", "Everyone who signs in", "", "Only you"]
+        "Only you, Flora and Walt", "Only you and Ben", "Everyone in the family", "", "Only you"]
