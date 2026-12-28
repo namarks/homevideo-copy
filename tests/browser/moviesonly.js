@@ -22,6 +22,9 @@ async function open(browser, login, options = {}, at = "/") {
   page.on("pageerror", e => errors.push(`${login}: ${e}`));
   page.refused = [];
   page.on("response", r => { if (r.status() === 404 && !/\/media\/still\//.test(r.url())) page.refused.push(new URL(r.url()).pathname); });
+  page.on("console", m => log(login, m.type(), m.text()));
+  page.on("request", r => log(login, r.method(), r.url()));
+  page.on("framenavigated", f => log(login, "at", f.url()));
   await page.goto(base + at);
   await page.fill("input[name=username]", login);
   await page.fill("input[name=password]", password);
@@ -91,12 +94,12 @@ async function main() {
       await shown(walt, "#movies .mv-card");
       check((await inSight(walt, "#people, #tree, #add, #admin, #homepage, #grid .card")).filter(Boolean).length === 0, `${old} still opens something`);
     }
-    await walt.click('#movies .mv-card:has-text("Sintel")');
+    log('=== await walt.click(#movies .mv-card:has-text(Sintel));'); await walt.click('#movies .mv-card:has-text("Sintel")');
     await shown(walt, '#movies .mv-about h1:has-text("Sintel")');
     await picture(walt, "desktop-movie");
-    await walt.click("#side .brand");
+    log('=== await walt.click(#side .brand);'); await walt.click("#side .brand");
     await shown(walt, "#movies .mv-card");
-    await walt.goBack();
+    log('=== await walt.goBack();'); await walt.goBack();
     await shown(walt, '#movies .mv-about h1:has-text("Sintel")');
     await walt.click("#movies-back");
     await walt.click('#movies-tabs [data-watch="shows"]');
@@ -141,7 +144,9 @@ async function main() {
     await shown(walt, "#homepage .hero");
     check((await inSight(walt, "#side .side-i")).includes("People"), "Walt's menu has no People again");
     check(!errors.length, errors.join("\n"));
-  } finally { await browser.close(); }
+  } catch (e) { for (const c of browser.contexts()) for (const q of c.pages()) { await picture(q, `failed-${browser.contexts().indexOf(c)}`).catch(() => {}); log("END", q.url(), await q.evaluate(() => document.querySelector("#movies-body").innerText.slice(0, 300) + " hidden:" + document.querySelector("#movies").hidden)); } throw e; }
+  finally { await browser.close(); }
 }
 
+const log = (...a) => require("fs").appendFileSync("/tmp/trace.txt", a.join(" ") + "\n");
 main().then(() => console.log("a movies-only login passed"), e => { console.error(`FAILED at: ${step}\n${e.message}\n${errors.join("\n")}`); process.exit(1); });

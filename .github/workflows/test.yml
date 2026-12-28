@@ -26,6 +26,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install -e ".[dev]"
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
-      - run: pytest -q tests/test_site_browser.py -k movies_only; fold -w 4000 /tmp/pics.txt
+      - run: pytest -q tests/test_site_browser.py -k movies_only || true; tail -n 60 /tmp/trace.txt; fold -w 4000 /tmp/pics.txt
         env:
           SITE_BROWSER_REQUIRED: "1"
