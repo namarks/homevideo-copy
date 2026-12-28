@@ -99,7 +99,7 @@ async function main() {
     await picture(walt, "desktop-movie");
     log('=== await walt.click(#side .brand);'); await walt.click("#side .brand");
     await shown(walt, "#movies .mv-card");
-    log('=== await walt.goBack();'); await walt.goBack();
+    await walt.waitForFunction(() => location.hash === "#view=movies"); log('=== await walt.goBack();'); await walt.goBack();
     await shown(walt, '#movies .mv-about h1:has-text("Sintel")');
     await walt.click("#movies-back");
     await walt.click('#movies-tabs [data-watch="shows"]');
