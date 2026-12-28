@@ -96,6 +96,7 @@ async function main() {
     await picture(walt, "desktop-movie");
     await walt.click("#side .brand");
     await shown(walt, "#movies .mv-card");
+    await walt.waitForFunction(() => location.hash === "#view=movies");  // (the address follows a moment later)
     await walt.goBack();
     await shown(walt, '#movies .mv-about h1:has-text("Sintel")');
     await walt.click("#movies-back");
