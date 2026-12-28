@@ -509,6 +509,10 @@ def test_what_is_wrong_with_a_file(lib, clips, monkeypatch):
     data[len(data) // 2] ^= 1
     path.write_bytes(data)
     assert "damaged" in message(uid)
+    uid = send([(clips["movie"], {"part": "movie"})], uid="20260101-120004-abcdef")
+    sums = importer.UPLOADS / "ready" / uid / "files" / "01.sums"
+    sums.write_text("".join(line for n, line in enumerate(sums.read_text().splitlines(True)) if n != 1))
+    assert "lost a part of its notes" in message(uid)
     assert "only 5 seconds" in message(send([(clips["extra"], {"part": "movie"})], uid="20260101-120002-abcdef"))
     monkeypatch.setattr(importer, "VIRUSES", Viruses())
     assert "virus" in message(send([(clips["movie"], {"part": "movie"})], uid="20260101-120003-abcdef"))

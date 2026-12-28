@@ -103,7 +103,8 @@ def test_the_storage_fails_partway(uploads, monkeypatch):
     def fails(path, mode="r", **kw):
         if str(path).endswith(".sums"):
             with real(path, mode, **kw) as f:
-                f.write("5 abc")
+                f.seek(0, 2)
+                f.write(b"5 abc")
             raise OSError("gone")
         return real(path, mode, **kw)
     monkeypatch.setattr("builtins.open", fails)
@@ -129,6 +130,24 @@ def test_the_storage_fails_partway(uploads, monkeypatch):
     assert uploads.finish(up["id"])["stage"] == "ready"
     sums = (uploads.root / "ready" / up["id"] / "files" / "01.sums").read_text().splitlines()
     assert [line.split()[0] for line in sums] == ["5", "5"]
+
+
+def test_a_share_that_loses_a_line_of_the_sums(uploads):
+    up = uploads.start(body(files=[MOVIE]), "ben")
+    sums = uploads.root / "sending" / up["id"] / "files" / "01.sums"
+    pieces = [b"01", b"23", b"45", b"67", b"89"]
+    lines = [f"2 {hashlib.sha256(p).hexdigest()}\n" for p in pieces]
+    for n, piece in enumerate(pieces):
+        if n == 3:  # (an old copy of the file comes back: the next line keeps its own place)
+            sums.write_text("".join(lines[:2]))
+        uploads.add_piece(up["id"], 0, 2 * n, piece, None)
+        if n == 3:
+            assert sums.read_bytes()[-len(lines[3]):] == lines[3].encode() and sums.stat().st_size == 4 * len(lines[3])
+    sums.write_text("".join(lines[:3] + lines[4:]))  # (and once more after the last)
+    assert uploads.finish(up["id"])["stage"] == "ready"
+    folder = uploads.root / "ready" / up["id"] / "files"
+    assert (folder / "01.sums").read_text() == "".join(lines)
+    assert sorted(p.name for p in folder.iterdir()) == ["01.mkv", "01.sums"]
 
 
 def test_starting_again(uploads):
