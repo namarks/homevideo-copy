@@ -136,7 +136,7 @@ async function main() {
     check(!/Walt/.test(await ben.locator("#add").innerText()), "the Add page names Walt");
 
     step = "and back: the family's library again";
-    await ben.click("#home-open");
+    await ben.click("#add-close");
     await ben.click("#me-btn"); await ben.click("#admin-open"); await ben.click('[data-mg-tab="logins"]');
     await ben.uncheck('[data-user="walt"] [data-flag="movies_only"]');
     await ben.waitForSelector('[data-user="walt"] :text("Sees nothing of the family\'s")', { state: "detached" });
