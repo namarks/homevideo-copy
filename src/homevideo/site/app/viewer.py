@@ -33,7 +33,7 @@ class Viewer:
         """For admins: every login and its state (``Store.users``), with whether it may
         watch movies and TV shows as things stand (left out on a site without them)."""
         return [{k: self.can_watch_media(u) if k == "can_watch" else v for k, v in u.items()
-                 if k != "can_watch" or (self.media and self.media.enabled)} for u in self.store.users()]
+                 if k != "can_watch" or self.media} for u in self.store.users()]
 
     def sharing(self) -> dict:
         """For admins: every login, and whether the other ones see shared photos at all.

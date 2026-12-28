@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,7 +23,7 @@ from homevideo.site.store import Store
 from homevideo.site.uploads import Refused, Uploads, read_title
 
 from test_site import _client
-from test_site_media import FakeArr, _movie
+from test_site_media import FakeList, _movie
 
 PICNIC = {"id": 77, "title": "The Long Picnic", "year": 1950}
 MOVIE = {"name": "The Long Picnic (1950).mkv", "size": 10, "part": "movie"}
@@ -293,12 +294,12 @@ def server(tmp_path, uploads):
     (root / "Picnic.mp4").write_bytes(b"x")
     hit = {"tmdbId": 77, "title": "The Long Picnic", "year": 1950, "overview": "A basket.", "runtime": 102,
            "images": [{"coverType": "poster", "remoteUrl": "http://127.0.0.1/secret"}]}
-    radarr = FakeArr({"movie": [_movie(1, "Picnic", "Picnic.mp4")],
-                      "movie/lookup?term=The%20Long%20Picnic%201950": [
-                          {"tmdbId": 5, "title": "A Picnic", "year": 1950, "id": 1}, hit, {"title": "no number"}]})
-    sonarr = FakeArr({"series": [], "series/lookup?term=Picnic%20Street": [
-        {"tvdbId": 9, "title": "Picnic Street", "year": 1990}, {"tvdbId": 8, "title": "Picnic Street", "year": 2004}]})
-    media = MediaLibrary(radarr, sonarr, {"/media": tmp_path / "library"}, tmp_path / "art")
+    films = {("The Long Picnic", 1950): [{"tmdbId": 5, "title": "A Picnic", "year": 1950}, hit]}
+    shows = {"Picnic Street": [{"tvdbId": 9, "title": "Picnic Street", "year": 1990},
+                               {"tvdbId": 8, "title": "Picnic Street", "year": 2004}]}
+    lookup = SimpleNamespace(movies=lambda title, year: films[title, year], shows=lambda title: shows[title])
+    media = MediaLibrary(FakeList(tmp_path / "library", [_movie(1, "Picnic", "Picnic.mp4") | {"tmdbId": 5}], lookup=lookup),
+                         tmp_path / "art")
     (tmp_path / "out").mkdir()
     store = Store(tmp_path / "site.db")
     for name in ("ben", "guest"):
@@ -429,7 +430,7 @@ def test_a_shows_episodes(server, uploads, monkeypatch):
     real = urllib.request.urlopen  # (the test's own requests go through as ever)
     monkeypatch.setattr("homevideo.site.uploads.urllib.request.urlopen", lambda req, timeout=None: source(req, timeout)
                         if "skyhook" in getattr(req, "full_url", "") else real(req, timeout=timeout))
-    # A show that isn't in the library: from Sonarr's own source.
+    # A show that isn't in the library: from the source of shows.
     status, show = ben("/api/uploads/episodes?id=8")
     assert status == 200 and (show["id"], show["title"], show["year"]) == (8, "Picnic Street", 2004)
     assert show["episodes"] == [
@@ -438,24 +439,21 @@ def test_a_shows_episodes(server, uploads, monkeypatch):
         {"season": 1, "episode": 2, "title": "The Basket", "minutes": 48, "aired": "2004-05-10", "have": False}]
     assert asked == ["https://skyhook.sonarr.tv/v1/tvdb/shows/en/8"]
     assert ben("/api/uploads/shows") == (200, {"shows": []})
-    # One that is in it: as Sonarr has it, which is what the importer goes by.
-    arr = FakeArr({"series": [{"id": 3, "tvdbId": 8, "title": "Picnic Street", "year": 2004, "runtime": 50}, {"id": 4, "title": "?"}],
-                   "episode?seriesId=3": [{"seasonNumber": 1, "episodeNumber": 1, "title": "The Blanket", "hasFile": True}]})
-    media = MediaLibrary(None, arr, {})
+    # One that is in it: as the list has it, which is what the importer goes by.
+    own = FakeList("library", [], [{"id": 3, "tvdbId": 8, "title": "Picnic Street", "year": 2004, "runtime": 50}],
+                   {3: ([{"seasonNumber": 1, "episodeNumber": 1, "title": "The Blanket", "hasFile": True}], [])})
+    media = MediaLibrary(own)
     assert uploads.shows(media) == [{"id": 8, "title": "Picnic Street", "year": 2004}]
     assert uploads.episodes(media, 8)["episodes"] == [
         {"season": 1, "episode": 1, "title": "The Blanket", "minutes": 50, "aired": None, "have": True}]
     assert len(asked) == 1
-    # Added a moment ago: Sonarr has no episodes of it yet.
-    arr.responses["episode?seriesId=3"] = []
+    # The list has no episodes of it.
+    own.parts.clear()
     assert len(uploads.episodes(media, 8)["episodes"]) == 3
     assert ben("/api/uploads/episodes?id=404")[0] == 404 and ben("/api/uploads/episodes?id=500")[0] == 502
     for wrong in ("", "0", "8/../9", "x"):
         assert ben(f"/api/uploads/episodes?id={wrong}")[0] == 400
     assert guest("/api/uploads/episodes?id=8")[0] == 404 and guest("/api/uploads/shows")[0] == 404
-    with pytest.raises(Refused) as no:
-        uploads.shows(MediaLibrary(None, None, {}))
-    assert no.value.status == 404
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")

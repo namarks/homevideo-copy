@@ -14,7 +14,7 @@ from homevideo.site.media import MediaLibrary
 from homevideo.site.server import App, make_handler
 from homevideo.site.store import Store
 
-from test_site_media import FakeArr, _movie, _signed_in
+from test_site_media import FakeList, _movie, _signed_in
 
 needs_ffmpeg = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
                                   reason="needs ffmpeg")
@@ -42,8 +42,8 @@ def folder(tmp_path):
 
 @pytest.fixture
 def media(tmp_path, folder):
-    radarr = FakeArr({"movie": [_movie(1, "Sintel", "Sintel.mp4"), _movie(2, "Big Buck", "b.mp4")]})
-    return MediaLibrary(radarr, None, {"/media": tmp_path / "library"}, tmp_path / "art")
+    films = [_movie(1, "Sintel", "Sintel.mp4"), _movie(2, "Big Buck", "b.mp4")]
+    return MediaLibrary(FakeList(tmp_path / "library", films), tmp_path / "art")
 
 
 @pytest.fixture

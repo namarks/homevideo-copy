@@ -65,7 +65,7 @@ SHOW_ADDED = 10  # how many finished ones are listed
 # Where a search's results have their posters.
 POSTER_HOSTS = {"image.tmdb.org", "artworks.thetvdb.com"}
 POSTER_MAX = 5 * 1024 ** 2
-# Where Sonarr itself gets a show's episodes: Sonarr only lists those of shows it has.
+# Where a show's episodes come from, as long as it isn't on the site's list.
 SHOW_SOURCE = "https://skyhook.sonarr.tv/v1/tvdb/shows/en/"
 SHOW_MAX = 30 * 1024 ** 2
 # How long the importer's renames can take to show here: a network share is looked at through
@@ -115,8 +115,6 @@ def _year(date) -> int | None:
 
 def _shows(media, show_id: int | None = None) -> list[dict]:
     """The library's shows, or one's episodes."""
-    if not media.can_search("tv"):
-        raise Refused("there is no TV library here", 404)
     try:
         return media.known_shows() if show_id is None else media.known_episodes(show_id)
     except Exception as exc:
@@ -124,7 +122,7 @@ def _shows(media, show_id: int | None = None) -> list[dict]:
 
 
 def _show(number: int) -> dict:
-    """A show as Sonarr's source has it."""
+    """A show as the source of shows has it."""
     try:
         req = urllib.request.Request(f"{SHOW_SOURCE}{number}", headers={"User-Agent": "homevideo"})
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -520,7 +518,7 @@ class Uploads:
         """What a file's or folder's name could be: {title, year, sure, matches}, best
         first. ``sure``: the first one has exactly this name (and year, when it says one)."""
         title, year = read_title(name)
-        if not media.can_search(kind) or not title:
+        if not title:
             return {"title": title, "year": year, "sure": False, "matches": []}
         number = "tmdbId" if kind == "movie" else "tvdbId"
         try:

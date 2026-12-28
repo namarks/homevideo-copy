@@ -122,7 +122,7 @@ Routes (all but the login page and static files need a signed-in session):
     GET  /api/progress              where this login stopped in everything ({item: ...})
     POST /api/progress              {item, position, duration, at?}: m<id>, e<id> or scene:<id>;
                                     `at` (when, for one saved offline) keeps the newer
-    GET  /api/media                 movies and series (Radarr/Sonarr), with this login's progress
+    GET  /api/media                 movies and series, with this login's progress
     GET  /api/media/series/<id>     a series' episodes, and which to go on with (``next``)
     GET  /api/media/movie/<id>      a movie with its disc's extras, its chapters and ``stream``
     GET  /api/media/extras          admins: the extras of every movie, and how many have no name yet
@@ -191,7 +191,7 @@ Routes (all but the login page and static files need a signed-in session):
     GET  /media/download/<id>       the phone copy, once made (byte ranges; ?quality=720 for that one)
     GET  /api/media/<id>/stream     its light versions (HLS) and the original, for a player
     GET  /media/stream/<id>/<key>/<file>  a playlist or track of them (byte ranges)
-    GET  /media/art/<id>/<kind>     poster or fanart (from Radarr/Sonarr, cached)
+    GET  /media/art/<id>/<kind>     poster or fanart (cached)
     GET  /media/video/<id>          the scene video (byte ranges for seeking)
     GET  /media/thumb/<id>/<n>      keyframe of the scene's n-th clip (0-based)
     GET  /media/frame/<id>/<n>      the scene's n-th keyframe of all (``frames`` in the library)

@@ -19,7 +19,7 @@ from homevideo.site.store import Store
 from homevideo.site.streams import (LISTING, VERSIONS, StreamError, Streams, _named, _track_lines,
                                     make_all, stream_command, tracks, versions)
 
-from test_site_media import FakeArr, _movie, _signed_in, _show
+from test_site_media import FakeList, _movie, _signed_in, _show
 
 needs_x265 = pytest.mark.skipif(
     not shutil.which("ffmpeg") or "libx265" not in subprocess.run(
@@ -155,8 +155,7 @@ def cinema(tmp_path, film):
     for name in ("Harbour", "Lantern"):
         (root / name).mkdir(parents=True)
         shutil.copy(film, root / name / "a.mp4")
-    radarr = FakeArr({"movie": [_movie(1, "Harbour", "a.mp4"), _movie(2, "Lantern", "a.mp4")]})
-    media = MediaLibrary(radarr, None, {"/media": tmp_path / "library"})
+    media = MediaLibrary(FakeList(tmp_path / "library", [_movie(1, "Harbour", "a.mp4"), _movie(2, "Lantern", "a.mp4")]))
     media.streams = Streams(tmp_path / "streams", min_free=0)
     return media
 
@@ -371,7 +370,7 @@ def test_only_missing_streams_are_made_and_gone_ones_go(cinema, quick):
 
 @needs_x265
 def test_extras_get_streams_after_the_movies(cinema, server, quick, film):
-    folder = cinema.local_path("/media/Movies/Harbour/Extras")
+    folder = cinema.own.root.joinpath("Movies/Harbour/Extras")
     folder.mkdir()
     for name in ("Outtakes.mp4", "Trailer.mp4"):
         shutil.copy(film, folder / name)
@@ -399,7 +398,7 @@ def test_extras_get_streams_after_the_movies(cinema, server, quick, film):
 
 @needs_x265
 def test_an_old_extra_comes_out_in_whole_frames_of_square_pixels(cinema, quick):
-    path = cinema.local_path("/media/Movies/Harbour/a.mp4")
+    path = cinema.own.root.joinpath("Movies/Harbour/a.mp4")
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x480:r=60000/1001:d=8",
          "-f", "lavfi", "-i", "sine=440:d=8", "-vf", "interlace,setsar=8/9", "-flags", "+ildct+ilme",
@@ -419,7 +418,7 @@ def test_an_old_extra_comes_out_in_whole_frames_of_square_pixels(cinema, quick):
 
 @needs_x265
 def test_a_dvd_has_one_picture_in_h264_that_every_player_gets(cinema, quick, server, tmp_path):
-    path = cinema.local_path("/media/Movies/Harbour/a.mp4")
+    path = cinema.own.root.joinpath("Movies/Harbour/a.mp4")
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x480:r=24000/1001:d=8",
          "-f", "lavfi", "-i", "sine=440:d=8", "-vf", "setsar=32/27", "-c:v", "libx264", "-preset", "ultrafast",
@@ -451,11 +450,11 @@ def test_a_dvd_has_one_picture_in_h264_that_every_player_gets(cinema, quick, ser
 
 
 def test_a_new_movie_goes_before_the_extras_still_waiting(cinema, monkeypatch):
-    folder = cinema.local_path("/media/Movies/Harbour/Extras")
+    folder = cinema.own.root.joinpath("Movies/Harbour/Extras")
     folder.mkdir()
     for n in (1, 2):
         (folder / f"{n}.mp4").write_bytes(b"x" * n)
-    movies = cinema.radarr.responses["movie"]
+    movies = cinema.own.films
     late = movies.pop()
     made = []
 
@@ -475,12 +474,12 @@ def test_a_new_movie_goes_before_the_extras_still_waiting(cinema, monkeypatch):
 
 
 def test_what_takes_minutes_goes_before_what_takes_hours(cinema, monkeypatch):
-    cinema.sonarr = FakeArr({"series": [{"id": 7, "title": "Old", "images": []}], **_show(7, "Old", [(1, 1, 1, 10)])})
-    cinema.sonarr.responses["episodefile?seriesId=7"][0]["mediaInfo"]["resolution"] = "720x480"
-    folder = cinema.local_path("/media/TV/Old")
+    cinema.own.series, cinema.own.parts = [{"id": 7, "title": "Old", "images": []}], _show(7, "Old", [(1, 1, 1, 10)])
+    cinema.own.parts[7][1][0]["mediaInfo"]["resolution"] = "720x480"
+    folder = cinema.own.root.joinpath("TV/Old")
     folder.mkdir(parents=True)
     (folder / "10.mp4").write_bytes(b"x")
-    movies = cinema.radarr.responses["movie"]
+    movies = cinema.own.films
     movies[0]["movieFile"]["dateAdded"] = "2026-12-20T10:00:00Z"  # a DVD, and a newer Blu-ray
     movies[0]["movieFile"]["mediaInfo"]["resolution"] = "720x480"
     made = []
@@ -515,14 +514,14 @@ def test_a_replaced_original_stops_its_conversion(cinema, quick, monkeypatch):
 
 def test_episodes_get_streams_between_the_movies_and_the_extras(cinema, server, monkeypatch):
     shows = [{"id": 7, "title": "Old", "images": []}, {"id": 8, "title": "New", "images": []}]
-    cinema.sonarr = FakeArr({"series": shows, **_show(7, "Old", [(1, 1, 1, 10)]),
-                             **_show(8, "New", [(4, 2, 1, 40), (3, 1, 2, 20), (2, 1, 1, 20)])})
+    cinema.own.series = shows
+    cinema.own.parts = {**_show(7, "Old", [(1, 1, 1, 10)]), **_show(8, "New", [(4, 2, 1, 40), (3, 1, 2, 20), (2, 1, 1, 20)])}
     for title, names in {"Old": [10], "New": [20, 40]}.items():
-        folder = cinema.local_path(f"/media/TV/{title}")
+        folder = cinema.own.root.joinpath(f"TV/{title}")
         folder.mkdir(parents=True)
         for n in names:
             (folder / f"{n}.mp4").write_bytes(b"x" * n)
-    folder = cinema.local_path("/media/Movies/Harbour/Extras")
+    folder = cinema.own.root.joinpath("Movies/Harbour/Extras")
     folder.mkdir()
     (folder / "Outtakes.mp4").write_bytes(b"x")
     made = []
@@ -548,19 +547,19 @@ def test_episodes_get_streams_between_the_movies_and_the_extras(cinema, server, 
     assert all(call(server + s["src"])[0] == 200 for s in (first, second))
     assert second["original"]["src"] == "/media/file/e3"
 
-    # A Sonarr or a Radarr that answers with nothing takes no streams with it.
+    # A list with no shows or no movies in it takes no streams with it.
     def kept():
         return sorted(p.name[0] for p in cinema.streams.root.iterdir())
     everything = kept()
-    cinema.sonarr.responses["series"] = []
+    cinema.own.series = []
     make_all(cinema, cinema.streams, say=said.append)
-    cinema.sonarr.responses["series"], movies = shows, cinema.radarr.responses["movie"]
-    cinema.radarr.responses["movie"] = []
+    cinema.own.series, movies = shows, cinema.own.films
+    cinema.own.films = []
     make_all(cinema, cinema.streams, say=said.append)
     assert kept() == everything == ["e", "e", "e", "m", "m", "x"]
     # One show that is gone does.
-    cinema.radarr.responses["movie"] = movies
-    cinema.sonarr.responses["series"] = shows[1:]
+    cinema.own.films = movies
+    cinema.own.series = shows[1:]
     make_all(cinema, cinema.streams, say=said.append)
     assert kept() == ["e", "e", "m", "m", "x"]
 
@@ -573,14 +572,14 @@ def test_one_bad_look_neither_skips_the_rest_nor_makes_one_again(cinema, monkeyp
         out = self.folder(item)
         out.mkdir()
         (out / LISTING).write_text('{"secs": 1, "bytes": 1}')
-        cinema.radarr.responses["movie"] = []  # Radarr answers, with nothing
+        cinema.own.films = []
         return {"secs": 1, "bytes": 1}
     monkeypatch.setattr(Streams, "make", make)
     assert make_all(cinema, cinema.streams, say=lambda line: None)["made"] == 2
     assert sorted(made) == ["Harbour", "Lantern"]
 
     # Ready ones the NAS doesn't show at the first look are looked at once more.
-    cinema.radarr.responses["movie"] = [_movie(1, "Harbour", "a.mp4"), _movie(2, "Lantern", "a.mp4")]
+    cinema.own.films = [_movie(1, "Harbour", "a.mp4"), _movie(2, "Lantern", "a.mp4")]
     looks = []
 
     def describe(self, item):
@@ -593,7 +592,7 @@ def test_one_bad_look_neither_skips_the_rest_nor_makes_one_again(cinema, monkeyp
 
 @needs_x265
 def test_a_picture_that_ends_before_the_sound(cinema, quick):
-    path = cinema.local_path("/media/Movies/Harbour/a.mp4")
+    path = cinema.own.root.joinpath("Movies/Harbour/a.mp4")
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=4",
          "-f", "lavfi", "-i", "sine=440:d=11", "-c:v", "libx264", "-preset", "ultrafast",
@@ -610,10 +609,10 @@ def test_an_empty_library_removes_nothing(cinema):
     assert (cinema.streams.root / "m1-0123456789ab").is_dir()
 
 
-def test_radarr_down_removes_nothing(cinema):
+def test_a_list_that_cannot_be_read_removes_nothing(cinema):
     (cinema.streams.root / "m9-0123456789ab").mkdir(parents=True)
     cinema.refresh()
-    cinema.radarr.responses = {}
+    cinema.own.films = None
     make_all(cinema, cinema.streams, window="00:00-00:00", say=lambda line: None)
     assert cinema.error and (cinema.streams.root / "m9-0123456789ab").is_dir()
 
@@ -627,7 +626,7 @@ def test_one_maker_at_a_time(tmp_path):
 
 def test_a_bad_film_leaves_nothing_and_the_next_is_tried(cinema):
     for m in ("Harbour", "Lantern"):
-        path = cinema.local_path(f"/media/Movies/{m}/a.mp4")
+        path = cinema.own.root.joinpath(f"Movies/{m}/a.mp4")
         path.write_bytes(b"not a film")
     said = []
     assert make_all(cinema, cinema.streams, say=said.append)["failed"] == 2
