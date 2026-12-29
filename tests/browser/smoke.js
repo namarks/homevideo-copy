@@ -2653,6 +2653,14 @@ async function videoPage(browser) {
   await page.evaluate(() => { window.__copied = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { window.__copied = t; } } }); });
   await page.click("#scene [data-link]");
   await shown(page, '#scene [data-link]:has-text("Link copied")');
+  // (The library coming in a moment later draws the page again: that must not take the words away.)
+  const words = await page.evaluate(async () => {
+    const { renderInfo } = await import(new URL("video.js", document.querySelector("script[type=module]").src).href);
+    renderInfo();
+    return document.querySelector("#scene [data-link]").textContent;
+  });
+  check(words === "Link copied", `drawn again, the Share button says "${words}"`);
+  await shown(page, '#scene [data-link]:has-text("Share")');
   const link = await page.evaluate(() => window.__copied);
   check(link === `${base}/#${new URLSearchParams({ scene: id })}`, `Share copied "${link}"`);
   const guest = await open(browser, "guest");

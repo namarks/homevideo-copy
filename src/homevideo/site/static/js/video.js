@@ -491,7 +491,7 @@ export function renderInfo() {
   $("#info").innerHTML = `
       <h2 id="scene-title">${esc(s.title)}</h2>
       <div class="when-line">${esc(s.date_label)}${s.approximate && s.year ? ` <span class="pill">approximate</span>` : ""}<span id="ages">${agesIn(s)}</span></div>
-      <div class="vacts">${collectIcons(`scene:${s.id}`)}<button type="button" class="vact" data-link title="Whoever has a login here can open it"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg><span aria-live="polite">Share</span></button>
+      <div class="vacts">${collectIcons(`scene:${s.id}`)}<button type="button" class="vact" data-link title="Whoever has a login here can open it"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg><span aria-live="polite">${shareWord(s.id)}</span></button>
         <button type="button" class="vact" id="scene-more" aria-expanded="${!!state.moreDetails}" aria-controls="more-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button></div>
       <div class="more-panel" id="more-panel"${state.moreDetails ? "" : " hidden"}>
         <div class="mp-do">${state.user.can_edit ? `<button id="edit" type="button" class="pillbtn big">Edit</button>` : ""}${state.user.can_edit && state.facesOn ? `<button type="button" class="pillbtn big" data-naming="1">Say who is in it</button>` : ""}${tapeHasMore(s) ? `<button type="button" class="pillbtn big" data-tape>See the whole tape</button>` : ""}<button type="button" class="pillbtn big" data-fine>Timeline, clips and speed</button></div>
@@ -531,24 +531,34 @@ setup.push(() => {
     } else if (ev.target.closest("[data-fine]")) {
       $("#fine").open = true;
       $("#fine").scrollIntoView({ block: "center" });
-    } else if (ev.target.closest("[data-link]")) sendLink(ev.target.closest("[data-link]").querySelector("span"));
+    } else if (ev.target.closest("[data-link]")) sendLink();
   });
 });
 
 // The video's address, to send to someone: with the phone's own way to share, else copied.
 // (It opens for whoever has a login here and may see it.)
-async function sendLink(word) {
+// ``linkSaid``: what the button says for a moment after that. (Kept apart from the button, which
+// is drawn anew when the library comes in again.)
+let linkSaid = null;
+const shareWord = id => linkSaid && linkSaid.id === id ? linkSaid.word : "Share";
+
+async function sendLink() {
   const s = state.byId.get(state.open), url = `${location.origin}${location.pathname}#${new URLSearchParams({ scene: s.id })}`;
   const phone = window.matchMedia("(hover: none)").matches;
+  const draw = () => { const el = $("#info [data-link] span"); if (el) el.textContent = shareWord(state.open); };
+  const say = word => {
+    const said = linkSaid = { id: s.id, word };
+    draw();
+    setTimeout(() => { if (linkSaid === said) { linkSaid = null; draw(); } }, 2500);
+  };
   try {
     if (phone && navigator.share) { await navigator.share({ title: s.title, url }); return; }
     await navigator.clipboard.writeText(url);
-    word.textContent = "Link copied";
+    say("Link copied");
   } catch (e) {
     if (e.name === "AbortError") return;  // (they closed the phone's own sheet)
-    word.textContent = "Not copied";
+    say("Not copied");
   }
-  setTimeout(() => { word.textContent = "Share"; }, 2500);
 }
 
 function mapLink(s) {
