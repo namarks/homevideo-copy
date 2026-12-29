@@ -48,6 +48,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 from .downloads import MIN_FREE_BYTES
@@ -72,6 +73,7 @@ SHOW_MAX = 30 * 1024 ** 2
 # a cache (about 20 s on a Mac), where a folder can be in both of two places, or in neither.
 LAG = 45
 AWAY = "the server's storage can't be reached right now"
+BUSY = "the server's storage is busy; one moment"
 
 
 class Refused(ValueError):
@@ -195,6 +197,52 @@ def _same(files: list[dict]) -> list[tuple]:
     return [(f["name"], f["size"], f.get("modified")) for f in files]
 
 
+class Latest:
+    """The last answer to a question that takes many small reads of a network share. While
+    something big is copied to it each of them waits its turn, and all of them can take
+    minutes. So they are read by a thread of their own, one round at a time, whenever
+    somebody asks; whoever asks waits ``wait`` seconds for that and is then told the last
+    answer, and how old it is. One older than ``keep`` counts for nothing: then it is
+    ``first`` seconds, and ``Refused``."""
+
+    def __init__(self, ask: Callable, wait: float = 1.0, first: float = 20.0, keep: float = 300.0):
+        self.ask, self.wait, self.first, self.keep = ask, wait, first, keep
+        self._cond = threading.Condition()
+        self._going = False
+        self._rounds = 0
+        self._began, self._answer, self._failed = 0.0, None, None
+
+    def __call__(self) -> tuple[object, float]:
+        """(the answer, when reading it began on the clock of ``time.monotonic``). It is
+        the same object for everyone: not to be changed."""
+        with self._cond:
+            if not self._going:
+                self._going = True
+                threading.Thread(target=self._read, daemon=True).start()
+            rounds = self._rounds
+            if not self._cond.wait_for(lambda: self._rounds != rounds, self.wait) and self._old() \
+                    and not self._cond.wait_for(lambda: self._rounds != rounds, self.first - self.wait):
+                raise Refused(BUSY, 503)
+            if self._failed:
+                raise self._failed
+            return self._answer, self._began
+
+    def _old(self) -> bool:
+        return not self._rounds or time.monotonic() - self._began > self.keep
+
+    def _read(self) -> None:
+        began, answer, failed = time.monotonic(), None, None
+        try:
+            answer = self.ask()
+        except Exception as exc:  # (for whoever asks)
+            failed = exc
+        with self._cond:
+            self._began, self._answer, self._failed = began, answer, failed
+            self._rounds += 1
+            self._going = False
+            self._cond.notify_all()
+
+
 class Uploads:
     """The uploads folder, as the site uses it. One process has it at a time."""
 
@@ -205,6 +253,9 @@ class Uploads:
         self._guard = threading.RLock()  # (before an upload's own lock, never after)
         self._posters: dict[str, str] = {}
         self._last: dict[str, tuple[float, dict]] = {}  # when an upload was seen, and how it was
+        self._added: dict[str, tuple[float, dict | None]] = {}  # when it was first seen there, and its notes
+        self._told: dict[str, tuple[float, dict | None]] = {}  # when something was done with one here, and how
+        # it is since (some of it, or None: gone): see ``brought_up``
 
     # ---- the folders ---------------------------------------------------------
 
@@ -230,8 +281,14 @@ class Uploads:
 
     def _moving(self, upload_id: str) -> dict | None:
         """How an upload was that isn't to be seen, if it was there a moment ago."""
+        if self._gone(upload_id):  # (while a list was being read that still had it)
+            return None
         seen, one = self._last.get(upload_id, (0.0, None))
         return one if time.monotonic() - seen < LAG else None
+
+    def _gone(self, upload_id: str) -> bool:
+        """Cancelled here: it can't come back, whatever the share still shows."""
+        return upload_id in self._told and self._told[upload_id][1] is None
 
     def _known(self, folder: Path) -> dict:
         """An upload's own note, for whoever is about to act on it. One that can't be
@@ -340,12 +397,14 @@ class Uploads:
                 at |= {e.name: stage for e in os.scandir(self.root / stage) if UPLOAD_ID.match(e.name)}
             except FileNotFoundError:
                 continue
+        at = {name: stage for name, stage in at.items() if not self._gone(name)}
         names = sorted(at, reverse=True)
         added = [n for n in names if at[n] == "added"][:SHOW_ADDED]
         out = {}
         for name in names:
             if at[name] != "added" or name in added:
-                one = self._describe(at[name], self.root / at[name] / name)
+                folder = self.root / at[name] / name
+                one = self._describe(at[name], folder) if at[name] != "added" else self._finished(folder)
                 if one:
                     self._last[name] = time.monotonic(), one
                 one = one or self._moving(name)
@@ -357,8 +416,50 @@ class Uploads:
                 out[name] = one
             else:
                 self._last.pop(name, None)
-        return sorted(sorted(out.values(), key=lambda u: u["id"], reverse=True),
-                      key=lambda u: STAGES.index(u["stage"]))
+        for name in [n for n in list(self._added) if n not in added]:
+            self._added.pop(name, None)
+        return self._in_order(out.values())
+
+    @staticmethod
+    def _in_order(rows) -> list[dict]:
+        return sorted(sorted(rows, key=lambda u: u["id"], reverse=True), key=lambda u: STAGES.index(u["stage"]))
+
+    def _finished(self, folder: Path) -> dict | None:
+        """One in added/. Nobody changes its notes any more, so they are read until the share
+        can't be showing older ones, and then kept."""
+        first, one = self._added.setdefault(folder.name, (time.monotonic(), None))
+        if one is None:
+            now = time.monotonic()
+            one = self._describe("added", folder)
+            if one and now - first > LAG:
+                self._added[folder.name] = first, one
+        return dict(one) if one else None
+
+    def _tell(self, upload_id: str) -> dict:
+        """Something was just done with an upload here: how it is now."""
+        when = time.monotonic()  # (first: a list that is read from here on knows better)
+        one = self.one(upload_id)
+        self._told[upload_id] = when, one
+        return one
+
+    def brought_up(self, rows: list[dict], began: float) -> list[dict]:
+        """A list (``listed``) that was read from ``began`` on, with what was done here since,
+        and how much has arrived by now. The rows are new ones."""
+        out = {u["id"]: dict(u) for u in rows}
+        for upload_id, (when, one) in list(self._told.items()):
+            if one is None:
+                out.pop(upload_id, None)
+            elif when >= began and "files" in one:
+                out[upload_id] = dict(one)
+            elif when >= began and upload_id in out:
+                out[upload_id] |= one
+        for u in out.values():
+            if u["stage"] == "sending":
+                here = [self._have.get((u["id"], n)) for n in range(len(u["files"]))]
+                u["files"] = [f if lines is None else f | {"have": _bytes(lines)}
+                              for f, lines in zip(u["files"], here)]
+                u["have"] = sum(f["have"] for f in u["files"])
+        return self._in_order(out.values())
 
     def importer(self) -> dict:
         """How the importer is: {there, note}. (A note it left before it went away
@@ -386,7 +487,8 @@ class Uploads:
             raise Refused("say which movie or show it is")
         with self._guard:
             same = _same(files)
-            for one in self.listed():
+            listed = self.listed()
+            for one in listed:
                 if one["stage"] == "sending" and one["kind"] == kind and one["match"] == match \
                         and _same(one["files"]) == same:
                     # What they are can have been put right since.
@@ -394,8 +496,8 @@ class Uploads:
                         stage, folder = self._find(one["id"])
                         if stage == "sending":
                             self._write(folder / UPLOAD, self._known(folder) | {"files": files})
-                            return self.one(one["id"])
-            self._room(sum(f["size"] for f in files))
+                            return self._tell(one["id"])
+            self._room(sum(f["size"] for f in files), listed)
             upload_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
             folder = self._stage("sending") / upload_id
             folder.mkdir()
@@ -404,14 +506,13 @@ class Uploads:
                 "v": 1, "kind": kind, "match": match, "name": _clean(data.get("name")),
                 "by": user, "source": _clean(data.get("source"), 60) or None,
                 "created": int(time.time()), "files": files})
-        return self.one(upload_id)
+        return self._tell(upload_id)
 
-    def _room(self, size: int) -> None:
+    def _room(self, size: int, listed: list[dict]) -> None:
         """Room for it, and for the playable copy that is made of it."""
         if not self.there():  # (never made here: it would be on this machine's own disk)
             raise Refused(AWAY, 503)
         # (What is all here still needs room for its copy, until it is added.)
-        listed = self.listed()
         waiting = sum(one["size"] * 2 - one["have"] if one["stage"] == "sending" else one["size"]
                       for one in listed if one["stage"] != "added")
         # (One whose note can't be read isn't listed: what it has here counts, all that is known of it.)
@@ -476,7 +577,7 @@ class Uploads:
                     self._keep_sums(folder, n, f)
                 self._hand(folder, "ready")
                 self._forget(upload_id)
-        return self.one(upload_id)
+        return self._tell(upload_id)
 
     # ---- a person's answers ------------------------------------------------------
 
@@ -490,7 +591,7 @@ class Uploads:
             if match is not None:
                 self._write(folder / UPLOAD, up | {"match": _match(match)})
             self._hand(folder, "ready")
-        return self.one(upload_id)
+        return self._tell(upload_id)
 
     def cancel(self, upload_id: str) -> bool:
         """Drop an upload and what arrived of it. False: the importer has it, and
@@ -500,10 +601,13 @@ class Uploads:
             if stage == "working":
                 try:
                     (folder / CANCEL).touch()
+                    self._told[upload_id] = time.monotonic(), {"stage": stage, "cancelling": True}
                     return False
                 except FileNotFoundError:  # (it was just finished with)
                     raise Refused("the server has just finished with this one; look again", 409) from None
-            shutil.rmtree(self._hand(folder, "cancelled"), ignore_errors=True)
+            gone = self._hand(folder, "cancelled")
+            self._told[upload_id] = time.monotonic(), None
+            shutil.rmtree(gone, ignore_errors=True)
             self._forget(upload_id)
             self._last.pop(upload_id, None)
         return True

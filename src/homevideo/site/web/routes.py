@@ -129,7 +129,8 @@ Routes (all but the login page and static files need a signed-in session):
     GET  /api/media/extras          admins: the extras of every movie, and how many have no name yet
     POST /api/media/extras          admins: {extras: [{id, title, row}]}: name extras, choose their rows
     GET  /api/uploads               admins (serve --uploads-root): what is on its way to the
-                                    library, and what was added last
+                                    library, and what was added last; ``age``: how many seconds
+                                    ago it was read (more than a few: the storage is busy)
     GET  /api/uploads/search?kind=movie|tv&name=   which movie or show a file's name could be
     GET  /api/uploads/poster/<kind>/<id>   the poster of one a search found
     POST /api/uploads               {kind, match, name, source, files}: start sending (or carry

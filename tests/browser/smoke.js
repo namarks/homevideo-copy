@@ -1863,7 +1863,7 @@ async function desktop(browser) {
 
   step = "Uploads: a disc's folder is chosen, checked, sent in pieces and picked up again (made-up answers)";
   const arrived = [];
-  let going = null, breaks = 1;
+  let going = null, breaks = 1, age = 0;
   await page.route("**/api/library*", async route => {
     const r = await route.fetch();
     await route.fulfill({ response: r, json: { ...await r.json(), movies: true, movies_page: true, uploads: true } });
@@ -1876,7 +1876,7 @@ async function desktop(browser) {
       going = { ...sent, id: "20260101-120000-abcdef", stage: "sending", have: 0, size: sent.files.reduce((n, f) => n + f.size, 0), files: sent.files.map(f => ({ ...f, have: 0 })) };
       return route.fulfill({ json: { upload: going, piece: 4 } });
     }
-    return route.fulfill({ json: { uploads: going ? [going] : [], there: true, importer: { there: true, note: null } } });
+    return route.fulfill({ json: { uploads: going ? [going] : [], there: true, importer: { there: true, note: null }, age } });
   });
   await page.route("**/api/uploads/*/files/*", route => {
     if (breaks && arrived.length === 1) { breaks--; return route.abort(); }  // (the connection drops once)
@@ -1915,6 +1915,8 @@ async function desktop(browser) {
     files: [{ name: "a.mkv", size: 5e9, part: "episode", season: 3, episodes: [2] }] };
   await shown(page, '.up-item:has-text("Picnic Street (1990)") .up-episodes >> text="S3 E2 · The Wrong Basket"');
   await page.unroute("**/api/uploads/episodes?id=9");
+  age = 130;
+  await shown(page, '.up-says:has-text("This is how things were 2 minutes ago.")');
   for (const path of ["**/api/library*", "**/api/uploads/search?*", "**/api/uploads", "**/api/uploads/*/files/*", "**/api/uploads/*/finish"])
     await page.unroute(path);
 
