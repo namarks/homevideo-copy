@@ -101,6 +101,8 @@ class App(Viewer, Videos, Recuts, Changes, Photos, Items, Uploading, Discs, Serv
         self.media_logins = media_logins
         # What admins send to the library (homevideo.site.uploads), with serve --uploads-root.
         self.uploads = uploads
+        self._uploads_latest = None  # (homevideo.site.uploads.Latest)
+        self._lighter: dict[str, tuple[float, bool]] = {}  # when a movie was looked up, and whether it has them
         # What anyone in the family adds, theirs alone (homevideo.site.added), with serve
         # --family-root.
         self.added = added

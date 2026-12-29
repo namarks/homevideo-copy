@@ -287,13 +287,14 @@ class Items:
                            for x in self.named_extras(movie_id)],
                 "chapters": [{"n": n, **c} for n, c in enumerate(self.media.disc.chapters(movie))]}
 
-    def named_extras(self, movie_id: str) -> list[dict]:
+    def named_extras(self, movie_id: str, extras: list[dict] | None = None) -> list[dict]:
         """A movie's extras this login may see, under the names given on the site,
-        in the page's order."""
+        in the page's order. ``extras``: what the library says they are, when that is
+        known already."""
         from ..extras import ROWS
         names = self.store.extra_names()
         out = []
-        for x in self.media.extras_of(movie_id):
+        for x in self.media.extras_of(movie_id) if extras is None else extras:
             if not self.media_visible(x["id"]):  # (one extra can have a rule of its own)
                 continue
             given = names.get(x["id"])

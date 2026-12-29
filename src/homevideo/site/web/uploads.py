@@ -23,6 +23,8 @@ class UploadEdits:
         if not rest:
             try:
                 return self.send_json(self.app.uploads_payload())
+            except Refused as exc:
+                return self.error(exc.status, str(exc))
             except OSError as exc:  # (the storage went away while it was read)
                 print(f"uploads: {exc}", flush=True)
                 return self.error(503, AWAY)

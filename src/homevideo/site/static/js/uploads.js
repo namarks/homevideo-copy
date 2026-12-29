@@ -25,11 +25,13 @@ export const up = { session: 0, data: null, error: "", timer: 0, draft: null, jo
 
 const LOOK_EVERY = 3000;  // ms between two looks at the list
 const WAITS = [2, 5, 10, 20, 40, 60];  // s before a piece is tried again
+const OLD = 20;  // s: an answer older than this is said to be
 const PIECE_TIME = 240000;  // ms before a piece that hangs is given up and tried again
 const STEPS = ["Send", "Check", "Convert", "Add to library", "Lighter versions"];
 const STEP_AT = { check: 1, convert: 2, add: 3 };
 
 const words = match => match ? `${match.title}${match.year ? ` (${match.year})` : ""}` : "";
+const ago = secs => secs < 50 ? `${secs} seconds` : secs < 90 ? "a minute" : `${Math.round(secs / 60)} minutes`;
 const bytes = n => n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e11 ? 1 : 0)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`;
 
 /** The menus' entries: only for an admin of a site that takes uploads. */
@@ -102,6 +104,7 @@ function listHtml() {
       <div class="up-do">${button("folder", "", "Choose a folder", true)}${button("files", "", "Choose files")}</div></div>`;
   if (!d) return `${top}<p class="muted">${esc(up.error || "Loading…")}</p>`;
   const says = up.error || (!d.there ? "The server's storage can't be reached right now."
+    : d.age > OLD ? `The server's storage is busy. This is how things were ${ago(d.age)} ago.`
     : d.importer.note || (d.importer.there ? "" : "The part of the server that adds movies isn't running. What you send waits for it."));
   const is = (...stages) => d.uploads.filter(u => stages.includes(u.stage));
   const mine = u => up.jobs.has(u.id);

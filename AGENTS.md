@@ -403,7 +403,11 @@ skyhook.sonarr.tv). The site doesn't import anything: DIR is shared with the imp
 a separate program that checks, converts and adds. The two meet only there, one folder per
 upload, whose place says who has it (`sending`, `ready`, `working`, `stopped`, `added`); each
 hand-over is one rename. The docstring of `uploads.py` is the contract (`upload.json` by the
-site, `status.json` by the importer): change it there and in the importer together. A file is
+site, `status.json` by the importer): change it there and in the importer together. While
+something big is copied to a network share, each small read of it waits its turn, so
+`GET /api/uploads` answers from what a thread of its own read last (`Latest`; `age` in the
+answer), with what was done on the site since (`Uploads.brought_up`): a new thing for that page
+that has to be read from the share goes in `App._uploads_read`, never in the request. A file is
 stored by number, never by a name somebody sent; DIR is never created by the site (an
 unmounted share would fill this machine's own disk). Cancelling deletes what arrived, never
 the sender's files. The sums let the importer say that the sender's copy can go: it must

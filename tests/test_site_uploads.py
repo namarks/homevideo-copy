@@ -20,7 +20,7 @@ from homevideo.site.library import Library
 from homevideo.site.media import MediaLibrary
 from homevideo.site.server import App, make_handler
 from homevideo.site.store import Store
-from homevideo.site.uploads import Refused, Uploads, read_title
+from homevideo.site.uploads import LAG, Latest, Refused, Uploads, read_title
 
 from test_site import _client
 from test_site_media import FakeList, _movie
@@ -165,7 +165,7 @@ def test_starting_again(uploads):
 def test_a_missing_share_is_never_made_up(uploads, monkeypatch):
     up = uploads.start(body(files=[MOVIE]), "ben")
     uploads.add_piece(up["id"], 0, 0, b"0123456789", None)
-    monkeypatch.setattr(uploads, "_room", lambda size: shutil.rmtree(uploads.root))
+    monkeypatch.setattr(uploads, "_room", lambda size, listed: shutil.rmtree(uploads.root))
     with pytest.raises(OSError):
         uploads.start(body(files=[EXTRA | {"size": 5}]), "ben")
     with pytest.raises(OSError):
@@ -343,7 +343,7 @@ def test_only_admins_have_uploads(server, uploads):
     assert _piece(server, cookie, "/api/uploads/x/files/0?at=0", b"01")[0] == 404
     ben, _ = _in(server, "ben")
     assert ben("/api/library")[1]["uploads"] is True
-    assert ben("/api/uploads") == (200, {"uploads": [], "there": True, "importer": {"there": False, "note": None}})
+    assert ben("/api/uploads") == (200, {"uploads": [], "there": True, "importer": {"there": False, "note": None}, "age": 0})
     (uploads.root / "importer.json").write_text(json.dumps({"until": time.time() + 60, "note": "Back at 8."}))
     assert ben("/api/uploads")[1]["importer"] == {"there": True, "note": "Back at 8."}
     (uploads.root / "importer.json").write_text(json.dumps({"until": time.time() - 1, "note": "Back at 8."}))
@@ -395,6 +395,107 @@ def test_an_added_movie_says_what_is_left_to_do(server, uploads):
     (folder / "status.json").write_text(json.dumps({"item": "m1"}))
     one = ben("/api/uploads")[1]["uploads"][0]
     assert one["lighter"] is False and one["to_name"] == 0 and one["status"]["item"] == "m1"
+
+
+def test_a_busy_share_doesnt_hold_up_the_page(server, uploads, monkeypatch):
+    ben, cookie = _in(server, "ben")
+    first, second = (ben("/api/uploads", "POST", body(name=name, files=[{**MOVIE, "size": size}]))[1]["upload"]["id"]
+                     for name, size in (("one", 10), ("two", 20)))
+    assert {u["id"]: u["have"] for u in ben("/api/uploads")[1]["uploads"]} == {first: 0, second: 0}
+    # Something big is being copied: the next look at the share gets no further.
+    busy, reading, real = threading.Event(), threading.Event(), uploads.listed
+
+    def slow():
+        found = real()
+        if threading.current_thread() is threading.main_thread():
+            return found
+        reading.set()
+        assert busy.wait(20)
+        return found
+    monkeypatch.setattr(uploads, "listed", slow)
+    monkeypatch.setattr(Latest.__init__, "__defaults__", (0.2, 0.4, 300.0))
+    looked = threading.Thread(target=ben, args=("/api/uploads",))
+    looked.start()
+    assert reading.wait(5)
+    # What is done here meanwhile shows all the same, and what has arrived.
+    assert _piece(server, cookie, f"/api/uploads/{first}/files/0?at=0", b"01234")[0] == 200
+    assert ben(f"/api/uploads/{second}", "DELETE") == (200, {"gone": True})
+    asked = time.monotonic()
+    status, answer = ben("/api/uploads")
+    assert status == 200 and time.monotonic() - asked < 5
+    assert [(u["id"], u["stage"], u["have"], u["files"][0]["have"]) for u in answer["uploads"]] == [(first, "sending", 5, 5)]
+    assert _piece(server, cookie, f"/api/uploads/{first}/files/0?at=5", b"56789")[0] == 200
+    ben(f"/api/uploads/{first}/finish", "POST", {})
+    third = uploads.start(body(files=[{**MOVIE, "size": 30}]), "ben")["id"]
+    monkeypatch.setattr(time, "monotonic", lambda real=time.monotonic: real() + 90)
+    status, answer = ben("/api/uploads")
+    assert [(u["id"], u["stage"]) for u in answer["uploads"]] == [(third, "sending"), (first, "ready")]
+    assert answer["age"] >= 90
+    # The list that was being read all the time still had the cancelled one: it doesn't come back.
+    os.rename(uploads.root / "ready" / first, uploads._stage("working") / first)
+    busy.set()
+    looked.join(20)
+    for _ in range(100):
+        answer = ben("/api/uploads")[1]
+        if answer["uploads"][-1]["stage"] == "working":
+            break
+        time.sleep(0.05)
+    assert [(u["id"], u["stage"]) for u in answer["uploads"]] == [(third, "sending"), (first, "working")]
+    assert answer["age"] < 5
+    # Cancelled while the importer has it: said at once too.
+    busy.clear(), reading.clear()
+    threading.Thread(target=ben, args=("/api/uploads",)).start()
+    assert reading.wait(5)
+    assert ben(f"/api/uploads/{first}", "DELETE") == (200, {"gone": False})
+    assert [u.get("cancelling") for u in ben("/api/uploads")[1]["uploads"]] == [None, True]
+    busy.set()
+
+
+def test_the_last_answer_of_a_slow_share():
+    go, asked = threading.Event(), []
+
+    def ask():
+        asked.append(1)
+        assert go.wait(20)
+        if len(asked) == 3:
+            raise OSError("gone")
+        return len(asked)
+    latest = Latest(ask, wait=0.05, first=0.1, keep=300)
+    for _ in range(2):  # nothing to say yet, and it isn't asked twice
+        with pytest.raises(Refused) as no:
+            latest()
+        assert no.value.status == 503 and len(asked) == 1
+    go.set()
+    while latest._going:
+        time.sleep(0.01)
+    go.clear()
+    assert latest()[0] == 1  # the second round has begun, and hangs
+    latest.keep = -1
+    with pytest.raises(Refused):  # an old one is no answer
+        latest()
+    latest.keep, latest.wait = 300, 5
+    threading.Timer(0.05, go.set).start()
+    assert latest()[0] == 2
+    with pytest.raises(OSError):
+        latest()
+    assert latest()[0] == 4
+
+
+def test_the_notes_of_added_ones_are_read_until_they_are_settled(uploads, monkeypatch):
+    folder = uploads.root / "added" / "20260101-120000-abcdef"
+    folder.mkdir(parents=True)
+    (folder / "upload.json").write_text(json.dumps(
+        {"kind": "movie", "match": PICNIC, "files": [{**MOVIE, "file": "01.mkv"}]}))
+    assert uploads.listed()[0]["status"]["item"] is None
+    (folder / "status.json").write_text(json.dumps({"item": "m1"}))  # (the share shows it late)
+    assert uploads.listed()[0]["status"]["item"] == "m1"
+    real = time.monotonic
+    monkeypatch.setattr(time, "monotonic", lambda: real() + LAG + 1)
+    uploads.listed()
+    monkeypatch.setattr(uploads, "_read", lambda path: pytest.fail(f"{path.name} was read again"))
+    assert uploads.listed()[0]["status"]["item"] == "m1"
+    monkeypatch.undo()
+    assert uploads.cancel(folder.name) is True and uploads.listed() == []
 
 
 def test_searching_for_the_movie(server):
