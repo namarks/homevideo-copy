@@ -363,10 +363,10 @@ file, the pictures made of it, what was written about it; its number and its
 name in the folder are never used again, so nothing new inherits an old link or picture). Only files under DIR can be deleted, whatever a row says.
 
 A camera's RAW files (`added.RAW_EXT`) are taken from a program that sends them, not offered on
-the page: a photo like any other where this computer can open them, else kept in "Other files".
-With `aside: true` in `POST /api/add` (a RAW whose JPEG is sent too) it is only kept, so that no
-photo is in the library twice; `finish` then answers `{aside: true}` and no key. The one that does
-this is `camera/`.
+the page: a photo like any other where this computer can open them. With `aside: true` in `POST
+/api/add` (a RAW whose JPEG is sent too) it is only kept, in "Other files", so that no photo is in
+the library twice; with `aside: true` in `finish`, only when it can't be opened. The answer is then
+`{aside: true}` and no key. The one that does this is `camera/`.
 
 What an iPhone sends by itself while the app is closed (`web/phone.py`): iOS does the
 sending for the app (PhotoKit's background upload), one request per photo with the whole

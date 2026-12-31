@@ -37,17 +37,21 @@ type pretend struct {
 	print    string
 	password string
 
-	mu     sync.Mutex
-	shots  []pretendShot
-	saveTo uint16
-	card   bool
-	busy   bool
-	dropAt int // breaks the connection after so many bytes, once
-	served int
-	tries  int // passwords
-	asked  map[uint16]int
-	parts  []uint64 // where each part that was asked for began
-	conns  []net.Conn
+	mu        sync.Mutex
+	shots     []pretendShot
+	saveTo    uint16
+	card      bool
+	busy      bool
+	asksOn    bool // it keeps on asking for the password
+	noSetting bool // its save setting can't be read
+	silent    bool // it takes what it is asked, and says nothing
+	changeAt  int  // after so many parts, photos only go to the computer
+	dropAt    int  // breaks the connection after so many bytes, once
+	served    int
+	tries     int // passwords
+	asked     map[uint16]int
+	parts     []uint64 // where each part that was asked for began
+	conns     []net.Conn
 }
 
 func pretendCamera(t *testing.T) *pretend {
@@ -60,6 +64,14 @@ func pretendCamera(t *testing.T) *pretend {
 		p.mu.Lock()
 		p.tries++
 		p.mu.Unlock()
+		if p.asksOn {
+			for range 10 {
+				if _, err := ask("", "", []string{"Password: "}, []bool{false}); err != nil {
+					return nil, err
+				}
+				p.tries++
+			}
+		}
 		if err != nil || c.User() != "cam" || len(got) != 1 || got[0] != p.password {
 			return nil, errors.New("no")
 		}
@@ -228,6 +240,10 @@ func (p *pretend) commands(c io.ReadWriteCloser, raw net.Conn) {
 				data = le(uint16(0x12C), uint32(1), uint16(0xD222), uint32(0))
 			}
 		case opProperty:
+			if p.noSetting {
+				code = answerBadParameter
+				break
+			}
 			data = le(uint16(propSaveTo), uint16(4), uint8(1), uint8(1), uint16(0x11), p.saveTo, uint8(0))
 		case opDates:
 			switch {
@@ -252,6 +268,13 @@ func (p *pretend) commands(c io.ReadWriteCloser, raw net.Conn) {
 		default:
 			p.t.Errorf("operation %#04x is not one that only reads", op)
 			code = 0x2005
+		}
+		if p.changeAt > 0 && len(p.parts) >= p.changeAt {
+			p.saveTo = saveToHost
+		}
+		if p.silent && op == opDates {
+			p.mu.Unlock()
+			continue
 		}
 		p.served += part
 		drop := part > 0 && p.dropAt > 0 && p.served >= p.dropAt

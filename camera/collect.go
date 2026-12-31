@@ -32,11 +32,12 @@ const (
 	knownMost  = 6
 	arriving   = ".arriving"
 	retryAfter = 24 * time.Hour // what the site couldn't keep is offered again (it may have learned to)
+	leftOver   = 30 * 24 * time.Hour
 )
 
-var waits = struct{ look, sweep, soon, rest, busy, away time.Duration }{
+var waits = struct{ look, sweep, soon, rest, busy, away, silence, bad time.Duration }{
 	look: 20 * time.Second, sweep: 2 * time.Minute, soon: 30 * time.Second,
-	rest: 5 * time.Minute, busy: time.Minute, away: 10 * time.Minute}
+	rest: 5 * time.Minute, busy: time.Minute, away: 10 * time.Minute, silence: 30 * time.Second, bad: time.Hour}
 
 var photoExt = map[string]bool{".jpg": true, ".jpeg": true, ".hif": true, ".heif": true, ".heic": true}
 var rawExt = map[string]bool{".arw": true}
@@ -76,6 +77,7 @@ type collector struct {
 	mu         sync.Mutex
 	cam, web   side
 	left       int // videos and RAWs on the card that aren't copied
+	missed     int // shots that the camera counts but didn't list
 	seen       time.Time
 	swept      time.Time
 	sweptOn    string
@@ -84,11 +86,11 @@ type collector struct {
 	placing    sync.Mutex // between a record and its file
 	active     int
 	caffeinate *exec.Cmd
-	wrong      string // the user name and password that the camera refused
+	bad        map[string]time.Time // files of the card that didn't arrive as they should
 }
 
 func newCollector(s *store, sec *secrets) *collector {
-	return &collector{store: s, secret: sec, port: sshPort, nets: networks,
+	return &collector{store: s, secret: sec, port: sshPort, nets: networks, bad: map[string]time.Time{},
 		camWake: make(chan struct{}, 1), webWake: make(chan struct{}, 1)}
 }
 
@@ -144,6 +146,7 @@ var (
 	errNotFound   = errors.New("not found")
 	errOnlyHere   = errors.New("photos would only go to the computer")
 	errFull       = errors.New("this computer is almost full")
+	errCantTell   = errors.New("the camera's save setting can't be read")
 	errNotAllowed = errors.New("this computer doesn't let the program look at the network")
 )
 
@@ -159,15 +162,14 @@ func (c *collector) cameraLoop(ctx context.Context) {
 		case set.Paused:
 			c.sayCam(side{Doing: "paused"})
 			next = time.Hour
-		case c.wrong != "" && c.wrong == set.User+"\n"+c.secret.get("camera"):
+		case set.Refused:
 			// Not tried again by itself: the camera may lock out who keeps on guessing.
 			c.sayCam(side{Doing: "refused"})
 			next = time.Hour
 		default:
-			with := set.User + "\n" + c.secret.get("camera")
 			got, err := c.round(ctx, set)
 			if errors.Is(err, errRefused) {
-				c.wrong = with
+				c.change(func(s *settings) { s.Refused = s.User == set.User && s.Fingerprint == set.Fingerprint })
 			}
 			if ctx.Err() != nil {
 				return
@@ -201,6 +203,12 @@ func (c *collector) after(got int, err error, quietRounds int) (time.Duration, i
 	case errors.Is(err, errOnlyHere):
 		c.sayCam(side{Doing: "onlyhere"})
 		return waits.rest, 0
+	case errors.Is(err, errCantTell):
+		c.sayCam(side{Doing: "canttell"})
+		return waits.rest, 0
+	case errors.Is(err, errKeychain):
+		c.sayCam(side{Doing: "keychain"})
+		return waits.busy, 0
 	case errors.Is(err, errNoCard):
 		c.sayCam(side{Doing: "nocard"})
 		return waits.busy, 0
@@ -221,7 +229,11 @@ func (c *collector) after(got int, err error, quietRounds int) (time.Duration, i
 // reach signs in to the camera wherever it is on this network.
 func (c *collector) reach(ctx context.Context, set settings) (dialer, func(), error) {
 	nets := c.nets()
-	a := access{set.User, c.secret.get("camera"), set.Fingerprint}
+	password, err := c.secret.get("camera")
+	if err != nil || password == "" {
+		return nil, nil, errKeychain
+	}
+	a := access{set.User, password, set.Fingerprint}
 	try := func(addr string) (dialer, func(), error) {
 		t, err := tunnel(ctx, addr, a)
 		if err != nil {
@@ -278,7 +290,7 @@ func (c *collector) round(ctx context.Context, set settings) (got int, err error
 	defer done()
 	var id [16]byte
 	hex.Decode(id[:], []byte(set.ID))
-	cam, err := openCamera(ctx, dial, id, 30*time.Second)
+	cam, err := openCamera(ctx, dial, done, id, waits.silence)
 	if err != nil {
 		return 0, err
 	}
@@ -286,19 +298,20 @@ func (c *collector) round(ctx context.Context, set settings) (got int, err error
 	if cam.Model != set.Model {
 		c.change(func(s *settings) { s.Model = cam.Model })
 	}
-	if only, err := cam.OnlyToComputer(ctx); err != nil && cam.broken != nil {
+	if err := c.mayStay(ctx, cam); err != nil {
 		return 0, err
-	} else if only {
-		return 0, errOnlyHere
 	}
-	files, err := cam.Files(ctx)
+	files, missed, err := cam.Files(ctx)
 	if err != nil {
 		return 0, err
+	}
+	if missed > 0 {
+		log.Printf("camera: it counts %d more than it lists", missed)
 	}
 	var todo []cardFile
 	left := 0
 	for _, f := range files {
-		if c.has(f.Key()) {
+		if c.has(f.Key()) || time.Since(c.bad[f.Key()]) < waits.bad {
 			continue
 		}
 		if yes, _ := wanted(f, set); yes && f.Size > 0 {
@@ -308,7 +321,7 @@ func (c *collector) round(ctx context.Context, set settings) (got int, err error
 		}
 	}
 	c.mu.Lock()
-	c.left = left
+	c.left, c.missed = left, missed
 	c.mu.Unlock()
 	if len(todo) == 0 {
 		return 0, nil
@@ -316,9 +329,16 @@ func (c *collector) round(ctx context.Context, set settings) (got int, err error
 	c.busy(true)
 	defer c.busy(false)
 	slices.Reverse(todo) // (what was taken last is what someone waits for)
+	c.clearArriving()
+	var wrong error // with one file, which is no reason not to copy the others
 	for i, f := range todo {
 		if c.settings().Paused {
 			return got, nil
+		}
+		if i > 0 {
+			if err := c.mayStay(ctx, cam); err != nil {
+				return got, err
+			}
 		}
 		say := side{Doing: "copying", Name: f.Name, N: i + 1, Of: len(todo)}
 		c.sayCam(say)
@@ -327,12 +347,48 @@ func (c *collector) round(ctx context.Context, set settings) (got int, err error
 			say.Part = int(100 * at / f.Size)
 			c.sayCam(say)
 		}); err != nil {
-			return got, err
+			if ctx.Err() != nil || cam.broken != nil || errors.Is(err, errCardBusy) {
+				return got, err
+			}
+			if !errors.Is(err, errFull) && !errors.Is(err, syscall.ENOSPC) {
+				c.bad[f.Key()] = time.Now()
+			}
+			log.Printf("camera: %s: %v", f.Name, err)
+			wrong = err
+			continue
 		}
 		got++
 		poke(c.webWake)
 	}
-	return got, nil
+	return got, wrong
+}
+
+// mayStay: whether a photo that is taken while this is connected would be on the card. Asked again
+// before every file, since the setting can be changed in between.
+func (c *collector) mayStay(ctx context.Context, cam *camera) error {
+	only, err := cam.OnlyToComputer(ctx)
+	switch {
+	case only:
+		return errOnlyHere
+	case err == nil:
+		return nil
+	case cam.broken != nil || isAnswer(err, answerBusy):
+		return cardError(err)
+	case c.settings().Trust:
+		return nil
+	}
+	log.Printf("camera: %v", err)
+	return errCantTell
+}
+
+// clearArriving: halves of files that nobody will go on with.
+func (c *collector) clearArriving() {
+	halves, _ := os.ReadDir(filepath.Join(c.photos, arriving))
+	for _, h := range halves {
+		if info, err := h.Info(); err == nil && time.Since(info.ModTime()) > leftOver {
+			os.Remove(filepath.Join(c.photos, arriving, h.Name()))
+		}
+	}
 }
 
 func freeOn(dir string) uint64 {
@@ -419,22 +475,21 @@ func (c *collector) fetch(ctx context.Context, cam *camera, f cardFile, aside bo
 
 func (c *collector) siteLoop(ctx context.Context) {
 	fails := 0
-	offered := time.Now()
 	for ctx.Err() == nil {
-		if time.Since(offered) > retryAfter {
-			offered = time.Now()
-			c.again()
-		}
+		c.again(retryAfter)
 		set := c.settings()
 		next := time.Hour
-		token := c.secret.get("site")
+		in, err := c.secret.site()
 		switch {
-		case set.Site == "" || token == "":
+		case err != nil:
+			c.sayWeb(side{Doing: "keychain"})
+			next = waits.busy
+		case in.Token == "":
 			c.sayWeb(side{Doing: "setup"})
 		case set.Paused:
 			c.sayWeb(side{Doing: "paused"})
 		default:
-			err := c.sendAll(ctx, newSite(set.Site, token))
+			err := c.sendAll(ctx)
 			if ctx.Err() != nil {
 				return
 			}
@@ -465,37 +520,34 @@ func (c *collector) siteLoop(ctx context.Context) {
 	}
 }
 
-func (c *collector) sendAll(ctx context.Context, to *site) error {
-	done := 0
+// sendAll sends what waits. One file that doesn't go is no reason not to send the others.
+func (c *collector) sendAll(ctx context.Context) (wrong error) {
+	done, failed, tried := 0, 0, map[string]bool{}
 	for {
-		todo := c.all(here)
+		todo := slices.DeleteFunc(c.all(here), func(k keyed) bool { return tried[k.Key] })
 		if len(todo) == 0 || c.settings().Paused {
-			return nil
+			return wrong
 		}
 		one := todo[0]
-		c.placing.Lock()
-		_, err := os.Stat(one.Place)
-		if errors.Is(err, fs.ErrNotExist) {
-			err = c.lose(one.Key)
-			c.placing.Unlock()
-			if err != nil {
-				return err
-			}
+		if gone, err := c.gone(one); err != nil {
+			return err
+		} else if gone {
 			continue
 		}
-		c.placing.Unlock()
+		in, err := c.secret.site() // (each time: they may have signed in as someone else)
 		if err != nil {
 			return err
 		}
 		say := side{Doing: "sending", Name: one.Name, N: done + 1, Of: done + len(todo)}
 		c.sayWeb(say)
 		c.busy(true)
-		err = to.send(ctx, one.Place, one.Name, one.Aside, func(at int64) {
+		unseen, err := newSite(in.Site, in.Token).send(ctx, one.Place, one.Name, one.Aside, func(at int64) {
 			say.Part = int(100 * uint64(at) / max(one.Size, 1))
 			c.sayWeb(say)
 		})
 		c.busy(false)
 		r := one.record
+		var nobody away
 		switch status(err) {
 		case http.StatusUnsupportedMediaType, http.StatusBadRequest, http.StatusRequestEntityTooLarge:
 			r.State, r.Why = refused, err.Error()
@@ -503,19 +555,49 @@ func (c *collector) sendAll(ctx context.Context, to *site) error {
 				return err
 			}
 			continue
-		}
-		if err != nil {
+		case http.StatusNotFound, http.StatusTooManyRequests:
 			return err
 		}
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, errSignIn) || errors.As(err, &nobody) {
+				return err
+			}
+			log.Printf("site: %s: %v", one.Name, err)
+			tried[one.Key] = true
+			if wrong == nil {
+				wrong = err
+			}
+			// (For want of room a smaller one may still go; else it is the site, not the file.)
+			if failed++; failed >= 3 && status(err) != http.StatusInsufficientStorage {
+				return err
+			}
+			continue
+		}
+		failed = 0
 		r.State, r.Place = sent, ""
+		if unseen {
+			r.Why = "kept there, but the site can't show it"
+		}
 		if err := c.put(one.Key, r); err != nil {
 			return err
 		}
 		// Only now, with the site having read it back whole, does the copy here go.
+		c.placing.Lock()
 		if err := os.Remove(one.Place); err != nil {
 			log.Printf("%s stays here: %v", one.Name, err)
 		}
 		os.Remove(filepath.Dir(one.Place)) // (only when it is empty)
+		c.placing.Unlock()
 		done++
 	}
+}
+
+// gone: a file that is written down as here, but isn't (somebody moved it): the card is asked again.
+func (c *collector) gone(one keyed) (bool, error) {
+	c.placing.Lock()
+	defer c.placing.Unlock()
+	if _, err := os.Stat(one.Place); !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	return true, c.lose(one.Key)
 }

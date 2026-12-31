@@ -51,7 +51,7 @@ details summary{cursor:pointer}details[open] summary{margin-bottom:10px}
 <label class="f">Password<input type="text" name="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required></label>
 <p class="bad" role="alert" data-err></p><button class="go">Connect</button></form></section>
 
-<section id="work" hidden><div class="row"><button id="now">Look now</button><button id="pause">Pause</button><button id="again" hidden>Try the refused ones again</button></div></section>
+<section id="work" hidden><div class="row"><button id="now">Look now</button><button id="pause">Pause</button><button id="trust" class="go" hidden>It is on Camera Only</button><button id="again" hidden>Try the refused ones again</button></div></section>
 
 <section id="list" hidden><h2>Latest</h2><ul class="files" id="files"></ul></section>
 
@@ -88,11 +88,14 @@ const CAM = {
   onlyhere: ["One camera setting has to change first", "The camera is set to save photos only on the computer, not on its card. Set MENU › Network › Cnct./PC Remote › Remote Shoot Setting › Still Img. Save Dest. to Camera Only."],
   nocard: ["There is no memory card in the camera", ""],
   cardbusy: ["The camera is busy", "Close its menu or playback. It is asked again in a minute."],
+  canttell: ["Is the camera set to save on its card?", "Its setting can't be read. Check that MENU › Network › Cnct./PC Remote › Remote Shoot Setting › Still Img. Save Dest. is on Camera Only, then press the button below."],
+  keychain: ["The keychain is locked", "The camera's password is in it. Unlock this Mac, or set up the camera again below."],
   full: ["This Mac is almost full", "Copying goes on when there are more than 5 GB free."],
   notallowed: ["macOS doesn't let this app look at your network", "Allow From Camera in System Settings › Privacy & Security › Local Network."],
-  trouble: ["The camera stopped in the middle", "What was copied is kept. It is tried again in a minute."],
+  trouble: ["Not everything could be copied", "What was copied is kept, and the rest is tried again by itself."],
 };
 const WEB = {
+  keychain: ["The keychain is locked", "Unlock this Mac, or sign in to the site again below."],
   signin: ["Your site needs you to sign in again", "The photos wait on this Mac until then."],
   noroom: ["Your server is full", "The photos wait on this Mac until there is room."],
   maynot: ["This login may not add photos", "Sign in to the site with one that may."],
@@ -103,8 +106,8 @@ function words() {
   const wait = waiting ? ` ${photos(waiting)} ${waiting === 1 ? "waits" : "wait"} on this Mac.` : "";
   if (st.paused) return [...CAM.paused, null];
   if (c.doing === "copying") return [`Copying ${c.n} of ${c.of} from your camera`, `${c.name}. Leave the camera on.`, ((c.n - 1) + c.part / 100) / c.of];
-  if (["refused", "onlyhere", "nocard", "full", "notallowed"].includes(c.doing)) return [...CAM[c.doing], null];
-  if (WEB[w.doing] && (waiting || w.doing === "signin")) return [WEB[w.doing][0], WEB[w.doing][1] + wait, null];
+  if (["refused", "onlyhere", "canttell", "keychain", "nocard", "full", "notallowed"].includes(c.doing)) return [...CAM[c.doing], null];
+  if (WEB[w.doing] && (waiting || w.doing === "signin" || w.doing === "keychain")) return [WEB[w.doing][0], WEB[w.doing][1] + wait, null];
   if (w.doing === "sending") return [`Sending ${w.n} of ${w.of} to your server`, `${w.name}. The camera can be turned off now.`, ((w.n - 1) + w.part / 100) / w.of];
   if (c.doing === "rest") return [no ? `${photos(no)} could not be kept by your server` : sent ? "Everything is on your server" : "Nothing new on the camera", no ? "They stay on this Mac." : sent ? `${photos(sent)} so far. New ones go there by themselves while the camera is on.` : "New photos go to your server by themselves.", null];
   if (CAM[c.doing]) return [CAM[c.doing][0], CAM[c.doing][1] + wait + (c.doing === "looking" && sent ? ` ${photos(sent)} on your server so far.` : ""), null];
@@ -121,9 +124,12 @@ function draw() {
   if ($("#head").textContent !== head) $("#head").textContent = head;
   $("#sub").textContent = sub;
   $("#bar").hidden = part == null; if (part != null) $("#bar i").style.width = `${Math.round(part * 100)}%`;
-  $("#pause").textContent = st.paused ? "Go on" : "Pause"; $("#now").hidden = st.paused; $("#again").hidden = !st.counts.no;
+  $("#pause").textContent = st.paused ? "Go on" : "Pause"; $("#now").hidden = st.paused; $("#again").hidden = !st.counts.no; $("#trust").hidden = st.camera.doing !== "canttell";
   $("#raw").checked = st.raw; $("#video").checked = st.video;
-  $("#left").hidden = !st.left; $("#left").textContent = `${photos(st.left)} on the card ${st.left === 1 ? "isn't" : "aren't"} copied because of these choices.`;
+  const about = [];
+  if (st.left) about.push(`${photos(st.left)} on the card ${st.left === 1 ? "isn't" : "aren't"} copied because of these choices.`);
+  if (st.missed > 0) about.push(`The camera counts ${st.missed} more than it lists. Check the card before you empty it.`);
+  $("#left").hidden = !about.length; $("#left").textContent = about.join(" ");
   $("#list").hidden = !ready || !st.recent.length;
   $("#files").replaceChildren(...st.recent.map(f => {
     const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
@@ -168,6 +174,7 @@ $("#find").addEventListener("click", async () => {
 });
 $("#now").addEventListener("click", () => act({ do: "now" }));
 $("#pause").addEventListener("click", () => act({ do: "pause", on: !st.paused }));
+$("#trust").addEventListener("click", () => act({ do: "trust" }));
 $("#again").addEventListener("click", () => act({ do: "again" }));
 $("#folder").addEventListener("click", () => act({ do: "folder" }));
 for (const id of ["raw", "video"]) $(`#${id}`).addEventListener("change", () => act({ do: "options", raw: $("#raw").checked, video: $("#video").checked }));

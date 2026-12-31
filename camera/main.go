@@ -155,7 +155,7 @@ func running() bool {
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 100))
-	return string(b) == "from-camera"
+	return string(b) == "from-camera "+version // (an older one has to make way)
 }
 
 func open() error {

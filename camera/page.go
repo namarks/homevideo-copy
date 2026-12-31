@@ -51,7 +51,7 @@ func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		w.Write([]byte(strings.ReplaceAll(pageHTML, "{{KEY}}", p.key)))
 	case r.Method == "GET" && r.URL.Path == "/is-it-you":
-		w.Write([]byte("from-camera"))
+		w.Write([]byte("from-camera " + version))
 	case subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Key")), []byte(p.key)) != 1:
 		http.Error(w, "not from here", http.StatusForbidden)
 	case r.Method == "GET" && r.URL.Path == "/state":
@@ -97,12 +97,13 @@ func (p *page) state() map[string]any {
 			last = r.At
 		}
 	}
+	in, _ := p.secret.site()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return map[string]any{"camera": p.cam, "site": p.web, "left": p.left, "seen": p.seen, "last": last,
+	return map[string]any{"camera": p.cam, "site": p.web, "left": p.left, "missed": p.missed, "seen": p.seen, "last": last,
 		"counts": counts, "recent": recent, "paused": set.Paused, "raw": set.Raw, "video": set.Video,
 		"model": set.Model, "address": set.Site, "login": set.Login, "folder": p.photos,
-		"has_camera": set.Fingerprint != "", "has_site": set.Site != "" && p.secret.get("site") != ""}
+		"has_camera": set.Fingerprint != "", "has_site": in.Token != "" || p.web.Doing == "keychain"}
 }
 
 func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
@@ -123,7 +124,7 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		} else if err != nil {
 			return nil, errors.New("Your site didn't answer. Check the address and that you are online.")
 		}
-		if err := p.secret.set("site", token); err != nil {
+		if err := p.secret.setSite(signedIn{base, token}); err != nil {
 			return nil, err
 		}
 		err = p.change(func(s *settings) { s.Site, s.Login = base, word("login") })
@@ -163,7 +164,9 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		if err := p.secret.set("camera", strings.TrimSpace(password)); err != nil {
 			return nil, err
 		}
-		err = p.change(func(s *settings) { s.User, s.Fingerprint, s.Known, s.Model = user, print, []string{addr}, "" })
+		err = p.change(func(s *settings) {
+			s.User, s.Fingerprint, s.Known, s.Model, s.Refused, s.Trust = user, print, []string{addr}, "", false, false
+		})
 		poke(p.camWake)
 		return nil, err
 	case "options":
@@ -185,8 +188,12 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		poke(p.camWake)
 		poke(p.webWake)
 		return nil, nil
+	case "trust":
+		err := p.change(func(s *settings) { s.Trust = true })
+		poke(p.camWake)
+		return nil, err
 	case "again":
-		err := p.again()
+		err := p.again(0)
 		poke(p.webWake)
 		return nil, err
 	case "folder":

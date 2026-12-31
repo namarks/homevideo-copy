@@ -26,6 +26,9 @@ const sessionCookie = "homevideo_session"
 
 var errSignIn = errors.New("sign in to your site again")
 
+// away: nobody answered, or something that isn't the site (a hotel's sign-in page).
+type away struct{ error }
+
 // refusal is an answer of the site that isn't yes.
 type refusal struct {
 	status int
@@ -83,16 +86,16 @@ func (s *site) call(ctx context.Context, method, path, kind string, body []byte,
 	}
 	res, err := s.client.Do(req)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, away{err}
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, away{err}
 	}
 	var said map[string]any
 	if json.Unmarshal(b, &said) != nil || said == nil {
-		return nil, nil, fmt.Errorf("something else than your site answered (%d)", res.StatusCode)
+		return nil, nil, away{fmt.Errorf("something else than your site answered (%d)", res.StatusCode)}
 	}
 	if res.StatusCode != http.StatusOK {
 		say, _ := said["error"].(string)
@@ -138,27 +141,30 @@ func status(err error) int {
 	return 0
 }
 
-// send brings one file there. Without an error the site has it, whole.
-func (s *site) send(ctx context.Context, place, name string, aside bool, progress func(int64)) error {
+var lookAgain = 5 * time.Second
+
+// send brings one file there. Without an error the site has it, whole. unseen: it is kept there,
+// but not shown, though that wasn't asked for (a RAW that the site can't open).
+func (s *site) send(ctx context.Context, place, name string, aside bool, progress func(int64)) (unseen bool, err error) {
 	f, err := os.Open(place)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		return false, err
 	}
 	size := info.Size()
 	head, whole := sha256.New(), sha256.New()
 	if _, err := io.CopyN(head, f, min(size, 1<<20)); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := io.Copy(whole, f); err != nil {
-		return err
+		return false, err
 	}
 	ask := map[string]any{"name": name, "size": size, "modified": float64(info.ModTime().UnixMilli()) / 1000,
 		"head": hex.EncodeToString(head.Sum(nil)), "sha256": hex.EncodeToString(whole.Sum(nil)),
@@ -173,16 +179,16 @@ func (s *site) send(ctx context.Context, place, name string, aside bool, progres
 		}
 		said, _, err := s.json(ctx, "/api/add", ask)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if key, _ := said["key"].(string); key != "" {
-			return nil // (it was there already)
+			return false, nil // (it was there already)
 		}
 		id, _ := said["id"].(string)
 		have, _ := said["have"].(float64)
 		piece, _ := said["piece"].(float64)
 		if id == "" || piece < 1 || piece > 64<<20 {
-			return errors.New("your site answered something that this program doesn't know")
+			return false, errors.New("your site answered something that this program doesn't know")
 		}
 		at := int64(have)
 		sums, same := s.compare(f, said["sums"], at)
@@ -190,15 +196,15 @@ func (s *site) send(ctx context.Context, place, name string, aside bool, progres
 			not = append(not, id)
 			continue
 		}
-		again, err := s.pieces(ctx, f, id, at, size, int64(piece), sums, progress)
+		again, kept, err := s.pieces(ctx, f, id, rawExt[extOf(name)], at, size, int64(piece), sums, progress)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !again {
-			return nil
+			return kept && !aside, nil
 		}
 	}
-	return errors.New("your site couldn't put the file together")
+	return false, errors.New("your site couldn't put the file together")
 }
 
 // compare: whether the pieces that are there are this file's, and their sums.
@@ -229,12 +235,12 @@ func (s *site) compare(f *os.File, said any, have int64) ([]string, bool) {
 	return sums, at == have
 }
 
-func (s *site) pieces(ctx context.Context, f *os.File, id string, at, size, piece int64, sums []string, progress func(int64)) (again bool, err error) {
+func (s *site) pieces(ctx context.Context, f *os.File, id string, raw bool, at, size, piece int64, sums []string, progress func(int64)) (again, kept bool, err error) {
 	buf := make([]byte, piece)
 	for at < size {
 		b := buf[:min(piece, size-at)]
 		if _, err := f.ReadAt(b, at); err != nil {
-			return false, err
+			return false, false, err
 		}
 		got := sha256.Sum256(b)
 		sum := hex.EncodeToString(got[:])
@@ -244,28 +250,39 @@ func (s *site) pieces(ctx context.Context, f *os.File, id string, at, size, piec
 			switch {
 			case r.status == http.StatusConflict && r.have == at+int64(len(b)): // (it came; the answer got lost)
 			case r.status == http.StatusConflict, r.status == http.StatusGone, r.status == http.StatusUnprocessableEntity:
-				return true, nil
+				return true, false, nil
 			default:
-				return false, err
+				return false, false, err
 			}
 		} else if err != nil {
-			return false, err
+			return false, false, err
 		}
 		sums = append(sums, sum)
 		at += int64(len(b))
 		progress(at)
 	}
 	all := sha256.Sum256([]byte(strings.Join(sums, "\n")))
-	said, _, err := s.json(ctx, "/api/add/"+id+"/finish", map[string]any{"pieces": hex.EncodeToString(all[:])})
+	finish := map[string]any{"pieces": hex.EncodeToString(all[:])}
+	said, _, err := s.json(ctx, "/api/add/"+id+"/finish", finish)
+	if raw && status(err) == http.StatusUnsupportedMediaType {
+		// The site couldn't open it to show it. That may pass; if it doesn't, it is only to be kept.
+		select {
+		case <-time.After(lookAgain):
+		case <-ctx.Done():
+			return false, false, ctx.Err()
+		}
+		finish["aside"] = true
+		said, _, err = s.json(ctx, "/api/add/"+id+"/finish", finish)
+	}
 	if st := status(err); st == http.StatusConflict || st == http.StatusGone {
-		return true, nil
+		return true, false, nil
 	} else if err != nil {
-		return false, err
+		return false, false, err
 	}
 	key, _ := said["key"].(string)
-	kept, _ := said["aside"].(bool)
+	kept, _ = said["aside"].(bool)
 	if key == "" && !kept {
-		return false, errors.New("your site answered something that this program doesn't know")
+		return false, false, errors.New("your site answered something that this program doesn't know")
 	}
-	return false, nil
+	return false, kept, nil
 }

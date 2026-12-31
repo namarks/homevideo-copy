@@ -29,25 +29,48 @@ func openSecrets(dir string) *secrets {
 
 const service = "From Camera"
 
-func (s *secrets) get(name string) string {
+var errKeychain = errors.New("the keychain can't be read")
+
+// signedIn is the site and what this computer is signed in there with: one secret, so that the
+// second never goes to another site.
+type signedIn struct{ Site, Token string }
+
+func (s *secrets) site() (in signedIn, err error) {
+	v, err := s.get("site")
+	if v != "" {
+		json.Unmarshal([]byte(v), &in)
+	}
+	return in, err
+}
+
+func (s *secrets) setSite(in signedIn) error {
+	b, _ := json.Marshal(in)
+	return s.set("site", string(b))
+}
+
+// get: "" when there is none; an error when it can't be read now (a locked keychain).
+func (s *secrets) get(name string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if v, ok := s.kept[name]; ok {
-		return v
+		return v, nil
 	}
 	if !s.mac {
-		return s.read()[name]
+		return s.read()[name], nil
 	}
 	out, err := exec.Command("/usr/bin/security", "find-generic-password", "-s", service, "-a", name, "-w").Output()
-	if err != nil {
-		return ""
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 44 { // (no such item)
+		return "", nil
+	} else if err != nil {
+		return "", errKeychain
 	}
 	v, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(out)))
 	if err != nil {
-		return ""
+		return "", errKeychain
 	}
 	s.kept[name] = string(v)
-	return string(v)
+	return string(v), nil
 }
 
 func (s *secrets) set(name, value string) error {

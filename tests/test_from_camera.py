@@ -26,7 +26,9 @@ def test_a_raw_is_kept_but_not_shown_twice(adding, monkeypatch):
         code, out = _post(call, f"{base}/api/add", {"name": name, "size": len(data), "level": "private", **more})
         assert code == 200, out
         assert _post(call, f"{base}/api/add/{out['id']}?at=0", raw=data)[0] == 200
-        return _post(call, f"{base}/api/add/{out['id']}/finish")
+        code, said = _post(call, f"{base}/api/add/{out['id']}/finish")
+        # (Nothing here opens it: that may pass, so whoever sent it says when it is only to be kept.)
+        return (code, said) if code != 415 else _post(call, f"{base}/api/add/{out['id']}/finish", {"aside": True})
     # Beside its JPEG: only kept, and once, also when the answer got lost and it is sent again.
     monkeypatch.setattr(added_mod.pictures, "make_jpeg", lambda *a: pytest.fail("nobody has to open it"))
     for _ in range(2):
@@ -54,7 +56,7 @@ def test_camera_program_sends_to_the_site(adding, tmp_path, monkeypatch):
     monkeypatch.setattr(added_mod, "PIECE", 1000)  # (many pieces)
     call = _login(base, "ben")
     before = set(_seen(call, base))
-    files = {"DSC00001.JPG": _jpeg("green", (900, 700)), "beside.ARW": RAW}
+    files = {"DSC00001.JPG": _jpeg("green", (900, 700)), "beside.ARW": RAW, "alone.ARW": RAW + b"4"}
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
     run = subprocess.run(["go", "test", "-count=1", "-run", "TestRealSite", "-v", "."], cwd=CAMERA, text=True,
@@ -66,4 +68,5 @@ def test_camera_program_sends_to_the_site(adding, tmp_path, monkeypatch):
     assert len(new) == 1
     assert app.store.visibility().get(new.pop(), {}).get("level", "private") == "private"
     assert (root / "ben" / "Other files" / "beside.ARW").read_bytes() == RAW
+    assert (root / "ben" / "Other files" / "alone.ARW").read_bytes() == files["alone.ARW"]
     assert next(root.glob("ben/Photos and videos/*/DSC00001.JPG")).read_bytes() == files["DSC00001.JPG"]

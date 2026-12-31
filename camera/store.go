@@ -28,6 +28,8 @@ type settings struct {
 	Raw         bool     `json:"raw"`
 	Video       bool     `json:"video"`
 	Paused      bool     `json:"paused"`
+	Refused     bool     `json:"refused"` // the camera didn't take the password: not tried again
+	Trust       bool     `json:"trust"`   // its save setting can't be read, but they said it is right
 }
 
 // How far a file has come.
@@ -78,7 +80,15 @@ func openStore(dir, photos string) (*store, error) {
 		var id [16]byte
 		rand.Read(id[:])
 		s.set.ID = hex.EncodeToString(id[:])
-		return s, s.write("settings.json", s.set)
+		if err := s.write("settings.json", s.set); err != nil {
+			return nil, err
+		}
+	}
+	// (Stopped between writing a file down and giving it its name: it is copied again.)
+	for k, r := range s.records {
+		if _, err := os.Lstat(r.Place); r.State == here && errors.Is(err, os.ErrNotExist) {
+			delete(s.records, k)
+		}
 	}
 	return s, nil
 }
@@ -160,15 +170,19 @@ func (s *store) all(state string) []keyed {
 	return out
 }
 
-// again: what the server couldn't keep is tried once more.
-func (s *store) again() error {
+// again: what the server couldn't keep, that long ago or more, is tried once more.
+func (s *store) again(ago time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	any := false
 	for k, r := range s.records {
-		if r.State == refused {
-			r.State, r.Why = here, ""
+		if r.State == refused && time.Since(r.At) >= ago {
+			r.State, r.Why, any = here, "", true
 			s.records[k] = r
 		}
+	}
+	if !any {
+		return nil
 	}
 	return s.write("files.json", s.records)
 }
@@ -190,12 +204,18 @@ func (s *store) newPlace(name string, taken time.Time) (string, error) {
 	if stem == "" {
 		stem = "photo"
 	}
+	names := map[string]bool{} // (also a name that is written down but has no file yet)
+	s.mu.Lock()
+	for _, r := range s.records {
+		names[r.Place] = true
+	}
+	s.mu.Unlock()
 	for n := 1; n < 10000; n++ {
 		place := filepath.Join(day, stem+ext)
 		if n > 1 {
 			place = filepath.Join(day, fmt.Sprintf("%s (%d)%s", stem, n, ext))
 		}
-		if _, err := os.Lstat(place); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Lstat(place); errors.Is(err, os.ErrNotExist) && !names[place] {
 			return place, nil
 		}
 	}

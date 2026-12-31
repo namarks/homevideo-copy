@@ -245,7 +245,7 @@ class Added:
         its id in ``not``: that half stays as it is, it may be on its way right now.
 
         ``aside`` true, for a RAW whose JPEG is sent too: it is only kept, in "Other files" of
-        their folder, so that no photo is in the library twice. `finish` answers {aside: true}."""
+        their folder, so that no photo is in the library twice."""
         name, size, head = file_name(data.get("name")), data.get("size"), data.get("head")
         if not name:
             raise Refused("That file has no name.")
@@ -489,7 +489,7 @@ class Added:
     def deleted_by(self, username: str) -> list[dict]:
         """What this person deleted and can put back, the last one first."""
         names = self.store.added_names(username)
-        rows = [{"key": k, "name": names.get(k, ""), "kind": kind_of(names.get(k, "")) or "document",
+        rows = [{"key": k, "name": names.get(k, ""), "kind": "image" if is_raw(names.get(k, "")) else kind_of(names.get(k, "")) or "document",
                  "at": d["at"], "until": d["at"] + DELETED_DAYS * 86400}
                 for k, d in self.store.deleted().items() if d["by"] == username and not d["gone"]]
         return sorted(rows, key=lambda r: -r["at"])
@@ -579,7 +579,10 @@ class Added:
         for an old print is when it was scanned)}. Asked twice (an answer got lost), the
         second one hears the same. ``data``: {pieces, level, logins}: the SHA-256 of all
         the pieces' own (hex, one a line), so that what is here is what this sender has,
-        and who may see it. {aside: True}: a RAW that is kept, but not shown (`start`)."""
+        and who may see it. A RAW that can't be opened is refused (415) like any picture, which may
+        pass; with ``aside`` true here it is kept then, not shown. One that is kept that way
+        (also as `start` said) answers {aside: True}, and is not remembered: sent once more
+        because that answer got lost, it is still there once."""
         with self._lock(sent):
             known = self.store.added_as(username, sent)
             # (Its folder is the last thing to go: one that is still there means that
@@ -612,7 +615,7 @@ class Added:
                         try:
                             about = {**about, **self._look(folder / "data", about)}
                         except Refused as exc:
-                            if exc.status != 415 or not is_raw(about["name"]):
+                            if exc.status != 415 or not is_raw(about["name"]) or not (data and data.get("aside") is True):
                                 raise
                             self._aside(username, folder)
                             return {"aside": True}

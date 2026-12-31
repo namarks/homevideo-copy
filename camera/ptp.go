@@ -173,6 +173,7 @@ type camera struct {
 	broken   error
 	once     sync.Once
 	silence  time.Duration // how long it may say nothing
+	hangUp   func()        // ends the whole connection: closing a channel alone doesn't end a read on it
 
 	Model string
 }
@@ -190,11 +191,12 @@ func (c *camera) Close() {
 		if c.evt != nil {
 			c.evt.Close()
 		}
+		c.hangUp()
 	})
 }
 
 // openCamera says hello. id is this computer's own number, the same every time.
-func openCamera(ctx context.Context, dial dialer, id [16]byte, silence time.Duration) (cam *camera, err error) {
+func openCamera(ctx context.Context, dial dialer, hangUp func(), id [16]byte, silence time.Duration) (cam *camera, err error) {
 	if id == ([16]byte{}) {
 		rand.Read(id[:])
 	}
@@ -202,13 +204,13 @@ func openCamera(ctx context.Context, dial dialer, id [16]byte, silence time.Dura
 	if err != nil {
 		return nil, err
 	}
-	c := &camera{cmd: cmd, silence: silence}
+	c := &camera{cmd: cmd, silence: silence, hangUp: hangUp}
 	defer func() {
 		if err != nil {
 			c.Close()
 		}
 	}()
-	stop := context.AfterFunc(ctx, func() { cmd.Close() })
+	stop := context.AfterFunc(ctx, c.Close)
 	defer stop()
 
 	hello := append([]byte(nil), id[:]...)
@@ -445,52 +447,71 @@ func cardError(err error) error {
 
 const slot = 1
 
-// Files lists everything on the card, oldest first.
-func (c *camera) Files(ctx context.Context) ([]cardFile, error) {
+// Files lists everything on the card, oldest first. missed: how many shots the camera says there
+// are beyond those it listed.
+func (c *camera) Files(ctx context.Context) (all []cardFile, missed int, err error) {
 	b, err := c.ask(ctx, opDates, slot)
 	if isAnswer(err, answerBadParameter, answerNoStore) {
-		return nil, errNoCard
+		return nil, 0, errNoCard
 	} else if err != nil {
-		return nil, cardError(err)
+		return nil, 0, cardError(err)
 	}
 	f := &fields{b: b}
-	if n := f.u32(); f.err != nil {
-		return nil, errors.New("the camera's list can't be read")
+	n := f.u32()
+	if f.err != nil {
+		return nil, 0, errors.New("the camera's list can't be read")
 	} else if n == 0 {
-		return nil, nil // (and an empty card must not be asked for its list)
+		return nil, 0, nil // (and an empty card must not be asked for its list)
 	}
-	var all []cardFile
-	seen := map[string]bool{}
+	seen := map[uint32]bool{}
 	for from := uint64(0); ; {
 		b, err := c.ask(ctx, opContents, uint32(from), uint32(from>>32), pageSize, slot, 0)
 		if err != nil {
-			return nil, cardError(err)
+			return nil, 0, cardError(err)
 		}
-		files, contents, last, err := readContents(b)
+		shots, err := readContents(b)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		for _, one := range files {
-			if key := fmt.Sprint(one.content, one.file, one.Key()); !seen[key] {
-				seen[key] = true
-				all = append(all, one)
+		for _, s := range shots {
+			if !seen[s.content] {
+				seen[s.content] = true
+				all = append(all, s.files...)
 			}
 		}
-		if contents < pageSize {
-			return all, nil
+		if len(shots) < pageSize {
+			return all, max(0, int(n)-len(seen)), nil
 		}
-		if last <= from {
-			return nil, errors.New("the camera's list doesn't go on")
+		// A page is what was made after a moment. In a burst several shots have the same one, and
+		// the page may end between them: so the next begins after the last moment before that, and
+		// has those again. (That way it is never asked for a page with nothing in it, either.)
+		last, next := shots[len(shots)-1].made, uint64(0)
+		for _, s := range shots {
+			if s.made < last {
+				next = max(next, s.made)
+			}
 		}
-		from = last
+		if next <= from {
+			next = last
+		}
+		if next <= from {
+			return nil, 0, errors.New("the camera's list doesn't go on")
+		}
+		from = next
 	}
 }
 
-// readContents: the files of one page, how many contents it had, and when the last one was made.
-func readContents(b []byte) (files []cardFile, contents int, last uint64, err error) {
+type cardShot struct {
+	content uint32
+	made    uint64
+	files   []cardFile
+}
+
+// readContents reads one page of the list.
+func readContents(b []byte) (shots []cardShot, err error) {
 	bad := errors.New("the camera's list can't be read")
 	if len(b) < listStart+4 {
-		return nil, 0, 0, bad
+		return nil, bad
 	}
 	f := &fields{b: b[listStart:]}
 	n := f.u32()
@@ -498,13 +519,13 @@ func readContents(b []byte) (files []cardFile, contents int, last uint64, err er
 		f.u32() // (a photo or a video)
 		content := f.u32()
 		f.take(5 * 4)
-		last = f.u64()
+		made := f.u64()
 		f.take(3 * 8)
 		f.take(3 * 4)
 		f.take(uint64(f.u32())) // (marks in a video)
 		var shot []cardFile
 		for k := f.u32(); k > 0 && f.err == nil; k-- {
-			one := cardFile{content: content, file: f.u32() & 0xFFFF, Taken: time.UnixMilli(int64(last)).UTC()}
+			one := cardFile{content: content, file: f.u32() & 0xFFFF, Taken: time.UnixMilli(int64(made)).UTC()}
 			one.Path = strings.TrimRight(string(f.take(uint64(f.u32()))), "\x00")
 			one.Name = one.Path[strings.LastIndexAny(one.Path, "/\\")+1:]
 			f.u32()
@@ -524,13 +545,12 @@ func readContents(b []byte) (files []cardFile, contents int, last uint64, err er
 				}
 			}
 		}
-		files = append(files, shot...)
-		contents++
+		shots = append(shots, cardShot{content, made, shot})
 	}
 	if f.err != nil {
-		return nil, 0, 0, bad
+		return nil, bad
 	}
-	return files, contents, last, nil
+	return shots, nil
 }
 
 // Part reads a part of a file: all of it that was asked for, or an error.

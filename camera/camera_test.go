@@ -26,14 +26,16 @@ import (
 
 type pretendSite struct {
 	*httptest.Server
-	mu     sync.Mutex
-	piece  int
-	half   map[string]*halfFile
-	kept   map[string][]byte // name -> file
-	aside  map[string]bool
-	fail   func(path string) int // a status to answer with instead
-	lose   bool                  // takes the next piece, and its answer gets lost
-	oldRaw bool                  // one that doesn't know RAW files yet
+	mu      sync.Mutex
+	piece   int
+	half    map[string]*halfFile
+	kept    map[string][]byte // name -> file
+	aside   map[string]bool
+	fail    func(path string) int // a status to answer with instead
+	lose    bool                  // takes the next piece, and its answer gets lost
+	failFor string                // a file that never goes
+	blind   bool                  // can't open a RAW
+	oldRaw  bool                  // one that doesn't know RAW files yet
 }
 type halfFile struct {
 	name, head string
@@ -87,6 +89,10 @@ func (s *pretendSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		name, head, size := ask["name"].(string), ask["head"].(string), int64(ask["size"].(float64))
 		if ask["level"] != "private" {
 			say(400, map[string]any{"error": "Say who can see it."})
+			return
+		}
+		if name == s.failFor {
+			say(503, map[string]any{"error": "no"})
 			return
 		}
 		if s.oldRaw && extOf(name) == ".arw" {
@@ -143,6 +149,13 @@ func (s *pretendSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			say(409, map[string]any{"error": "The file isn't all here yet.", "have": 0})
 			return
 		}
+		if only, _ := ask["aside"].(bool); only && rawExt[extOf(h.name)] {
+			h.aside = true
+		}
+		if s.blind && rawExt[extOf(h.name)] && !h.aside {
+			say(415, map[string]any{"error": "This picture can't be opened."})
+			return
+		}
 		delete(s.half, rest[0])
 		s.kept[h.name] = h.data
 		s.aside[h.name] = h.aside
@@ -193,7 +206,7 @@ func start(t *testing.T) *setup {
 	c.nets = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("127.0.0.0/30")} }
 	c.port = addr[strings.LastIndex(addr, ":")+1:]
 	c.secret.set("camera", cam.password)
-	c.secret.set("site", "token")
+	c.secret.setSite(signedIn{web.URL, "token"})
 	c.change(func(s *settings) {
 		s.User, s.Fingerprint, s.Site, s.Known = "cam", cam.print, web.URL, []string{addr}
 	})
@@ -211,7 +224,7 @@ func (s *setup) visit(t *testing.T) int {
 
 func (s *setup) send(t *testing.T) {
 	t.Helper()
-	if err := s.sendAll(context.Background(), newSite(s.site.URL, "token")); err != nil {
+	if err := s.sendAll(context.Background()); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 }
@@ -346,8 +359,13 @@ func TestAWrongPasswordIsTriedOnce(t *testing.T) {
 	if tries != 1 {
 		t.Errorf("tried %d times", tries)
 	}
-	s.secret.set("camera", s.cam.password)
-	poke(s.camWake)
+	if again, err := openStore(s.store.dir, s.photos); err != nil || !again.settings().Refused {
+		t.Error("forgotten at the next start")
+	}
+	p := newPage(s.collector, pageHost)
+	if _, err := p.do(ctx, map[string]any{"do": "camera", "addr": s.cam.l.Addr().String(), "fingerprint": s.cam.print, "user": "cam", "password": s.cam.password}); err != nil {
+		t.Error(err)
+	}
 	if !is("rest") {
 		t.Error("the right password doesn't help")
 	}
@@ -408,9 +426,97 @@ func TestWhatTheCameraMaySay(t *testing.T) {
 	s.cam.card, s.cam.busy = true, true
 	try(errCardBusy)
 	s.cam.busy = false
+	s.cam.noSetting = true
+	try(errCantTell)
+	s.change(func(x *settings) { x.Trust = true })
 	s.cam.shots[0].files[0].data = []byte("this is no picture at all")
-	if _, err := s.round(context.Background(), s.settings()); err == nil || len(s.all("")) != 0 {
-		t.Error("something that is no picture was taken for one")
+	s.cam.add(shot(0, made("DSC00000.JPG", 100))) // (older, so after it)
+	if n, err := s.round(context.Background(), s.settings()); err == nil || n != 1 || s.all("")[0].Name != "DSC00000.JPG" {
+		t.Errorf("something that is no picture was taken for one, or kept another from coming: %d, %v", n, err)
+	}
+	if n := s.visit(t); n != 0 {
+		t.Error("it was tried again right away")
+	}
+}
+
+func TestABurstAcrossTwoPages(t *testing.T) {
+	s := start(t)
+	for i := range 200 {
+		s.cam.add(pretendShot{taken: day.Add(time.Duration(i/7) * time.Second), files: []pretendFile{made(fmt.Sprintf("DSC%05d.JPG", i+1), 100+i)}})
+	}
+	if n := s.visit(t); n != 200 || s.missed != 0 {
+		t.Errorf("%d came, %d missed", n, s.missed)
+	}
+}
+
+func TestTheSettingChangesInBetween(t *testing.T) {
+	s := start(t)
+	s.cam.add(shot(1, made("DSC00001.JPG", 100)), shot(2, made("DSC00002.JPG", 100)))
+	s.cam.changeAt = 1
+	if n, err := s.round(context.Background(), s.settings()); n != 1 || !errors.Is(err, errOnlyHere) {
+		t.Errorf("%d, %v", n, err)
+	}
+}
+
+func TestTheCameraFallsSilent(t *testing.T) {
+	old := waits.silence
+	waits.silence = 300 * time.Millisecond
+	defer func() { waits.silence = old }()
+	s := start(t)
+	s.cam.add(shot(1, made("DSC00001.JPG", 100)))
+	s.cam.silent = true
+	ended := make(chan error, 1)
+	go func() { _, err := s.round(context.Background(), s.settings()); ended <- err }()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Error("nobody noticed")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it waits for ever")
+	}
+}
+
+func TestOneFileKeepsNoOtherFromGoing(t *testing.T) {
+	s := start(t)
+	for i := range 4 {
+		s.cam.add(shot(i, made(fmt.Sprintf("DSC%05d.JPG", i+1), 1000+i)))
+	}
+	s.visit(t)
+	s.site.failFor = "DSC00004.JPG" // (the first to go)
+	if err := s.sendAll(context.Background()); status(err) != 503 || len(s.site.kept) != 3 || len(s.waiting()) != 1 {
+		t.Errorf("%v, %d there, waiting: %v", err, len(s.site.kept), s.waiting())
+	}
+}
+
+func TestARawThatTheSiteCantShow(t *testing.T) {
+	lookAgain = time.Millisecond
+	s := start(t)
+	s.site.blind = true
+	s.cam.add(shot(1, made("DSC00001.ARW", 1000)))
+	s.visit(t)
+	s.send(t)
+	if r := s.all(sent); len(r) != 1 || r[0].Why == "" || !s.site.aside["DSC00001.ARW"] {
+		t.Errorf("%v", r)
+	}
+}
+
+func TestAskedAgainItIsNotSaidTwice(t *testing.T) {
+	s := start(t)
+	s.cam.asksOn = true
+	if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errRefused) {
+		t.Errorf("got %v", err)
+	}
+	if s.cam.tries != 1 {
+		t.Errorf("said %d times", s.cam.tries)
+	}
+}
+
+func TestNoPasswordNoVisit(t *testing.T) {
+	s := start(t)
+	s.secret.set("camera", "")
+	if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errKeychain) || s.cam.tries != 0 {
+		t.Errorf("%v, %d tries", err, s.cam.tries)
 	}
 }
 
@@ -426,8 +532,7 @@ func TestTheSiteGoesAwayInBetween(t *testing.T) {
 		}
 		return 0
 	}
-	to := newSite(s.site.URL, "token")
-	if err := s.sendAll(context.Background(), to); status(err) != 503 {
+	if err := s.sendAll(context.Background()); status(err) != 503 {
 		t.Fatalf("got %v", err)
 	}
 	if len(s.waiting()) != 1 {
@@ -435,7 +540,7 @@ func TestTheSiteGoesAwayInBetween(t *testing.T) {
 	}
 	s.site.fail = nil
 	s.site.lose = true
-	if err := s.sendAll(context.Background(), to); err == nil {
+	if err := s.sendAll(context.Background()); err == nil {
 		t.Fatal("nobody noticed")
 	}
 	s.send(t)
@@ -472,17 +577,18 @@ func TestWhatTheSiteCantKeepStaysHere(t *testing.T) {
 		t.Error("it was copied again")
 	}
 	s.site.oldRaw = false
-	s.again()
+	s.again(0)
 	s.send(t)
 	if len(s.waiting()) != 0 || !s.site.aside["DSC00001.ARW"] {
 		t.Error("it didn't go once the site could keep it")
 	}
-	if err := s.sendAll(context.Background(), newSite(s.site.URL, "old")); err != nil {
+	s.secret.setSite(signedIn{s.site.URL, "old"})
+	if err := s.sendAll(context.Background()); err != nil {
 		t.Error("nothing to send, so nothing to sign in for")
 	}
 	s.cam.add(shot(2, made("DSC00002.JPG", 4000)))
 	s.visit(t)
-	if err := s.sendAll(context.Background(), newSite(s.site.URL, "old")); !errors.Is(err, errSignIn) || len(s.waiting()) != 1 {
+	if err := s.sendAll(context.Background()); !errors.Is(err, errSignIn) || len(s.waiting()) != 1 {
 		t.Errorf("got %v", err)
 	}
 }
@@ -492,6 +598,12 @@ func TestStoppedAtAnyMoment(t *testing.T) {
 	s.cam.add(shot(1, made("DSC00001.JPG", 4000)))
 	s.visit(t)
 	os.Remove(s.all(here)[0].Place) // (written down, but stopped before the file had its name)
+	if other, err := s.newPlace("DSC00001.JPG", day.Add(time.Minute)); err != nil || other == s.all(here)[0].Place {
+		t.Error("another photo gets its place")
+	}
+	if again, _ := openStore(s.store.dir, s.photos); len(again.all("")) != 0 {
+		t.Error("the next start takes it for here")
+	}
 	s.send(t)
 	if n := s.visit(t); n != 1 {
 		t.Error("it is never copied")
@@ -570,6 +682,7 @@ func TestSiteAddress(t *testing.T) {
 
 // TestRealSite sends to a site that is running (tests/test_from_camera.py starts one).
 func TestRealSite(t *testing.T) {
+	lookAgain = time.Millisecond
 	base := os.Getenv("FROM_CAMERA_SITE")
 	if base == "" {
 		t.Skip("no site")
@@ -583,7 +696,7 @@ func TestRealSite(t *testing.T) {
 	for _, place := range filepath.SplitList(os.Getenv("FROM_CAMERA_FILES")) {
 		aside := strings.HasSuffix(place, "beside.ARW")
 		for range 2 { // (the second time it is there)
-			if err := to.send(context.Background(), place, filepath.Base(place), aside, func(int64) {}); err != nil {
+			if _, err := to.send(context.Background(), place, filepath.Base(place), aside, func(int64) {}); err != nil {
 				t.Errorf("%s: %v", place, err)
 			}
 		}
@@ -607,7 +720,7 @@ func TestShow(t *testing.T) {
 		s.cam.add(shot(i, made(fmt.Sprintf("DSC%05d.JPG", i+1), 2_000_000+i)))
 	}
 	s.cam.add(shot(7, made("DSC00007.JPG", 900_000), made("DSC00007.ARW", 2_500_000)), shot(9, made("C0001.MP4", 9000)))
-	s.secret.set("site", "")
+	s.secret.setSite(signedIn{})
 	os.WriteFile(os.Getenv("FROM_CAMERA_SHOW"), []byte(s.site.URL+"\n"+s.cam.l.Addr().String()+"\n"+s.cam.print), 0o600)
 	go c.cameraLoop(context.Background())
 	go c.siteLoop(context.Background())

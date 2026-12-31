@@ -149,7 +149,8 @@ Routes (all but the login page and static files need a signed-in session):
                                     with a RAW: only keep it, don't show it
     POST /api/add/<id>?at=<bytes>   the next piece of it, as it is (X-Piece-SHA256); 409: {have}
     POST /api/add/<id>/finish       it is all here ({pieces, level, logins}): into the library:
-                                    {key, again}, or {aside: true} for a RAW that isn't shown
+                                    {key, again}. {aside: true} with a RAW: if it can't be
+                                    shown, keep it all the same; {aside: true} when it is only kept
     DELETE /api/add/<id>            never mind
     POST /api/phone/check           logins that may add: a photo or video as it is, sent whole by an
                                     iPhone itself while the app is closed (``Authorization: Bearer``

@@ -70,7 +70,7 @@ func tunnel(ctx context.Context, addr string, a access) (*ssh.Client, error) {
 	if a.Fingerprint == "" {
 		return nil, errOther
 	}
-	matched := false
+	matched, asked := false, false
 	c, err := handshake(ctx, addr, &ssh.ClientConfig{
 		User: a.User, HostKeyAlgorithms: keyKinds,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
@@ -79,9 +79,14 @@ func tunnel(ctx context.Context, addr string, a access) (*ssh.Client, error) {
 			}
 			return nil
 		},
-		// (The camera asks for the password as a question. One try: it may lock out who guesses.)
+		// (The camera asks for the password as a question.)
 		Auth: []ssh.AuthMethod{ssh.KeyboardInteractive(
 			func(_, _ string, questions []string, _ []bool) ([]string, error) {
+				// (Asked again, it was wrong: not said twice, the camera may lock out who guesses.)
+				if asked && len(questions) > 0 {
+					return nil, errRefused
+				}
+				asked = asked || len(questions) > 0
 				answers := make([]string, len(questions))
 				for i := range answers {
 					answers[i] = a.Password
@@ -94,7 +99,7 @@ func tunnel(ctx context.Context, addr string, a access) (*ssh.Client, error) {
 		return c, nil
 	case errors.Is(err, errOther):
 		return nil, errOther
-	case matched && strings.Contains(err.Error(), "unable to authenticate"):
+	case errors.Is(err, errRefused), matched && strings.Contains(err.Error(), "unable to authenticate"):
 		return nil, errRefused
 	}
 	return nil, err
@@ -103,6 +108,8 @@ func tunnel(ctx context.Context, addr string, a access) (*ssh.Client, error) {
 // through dials the camera's own ports. ("localhost" by name: it refuses 127.0.0.1.)
 func through(c *ssh.Client) dialer {
 	return func(ctx context.Context, port string) (net.Conn, error) {
+		ctx, stop := context.WithTimeout(ctx, 15*time.Second) // (it may never answer)
+		defer stop()
 		return c.DialContext(ctx, "tcp", net.JoinHostPort("localhost", port))
 	}
 }
