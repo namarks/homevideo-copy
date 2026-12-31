@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From Camera</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--soft:#6b6a67;--line:#e3e1dc;--go:#2f6f4f;--go-ink:#fff;--bad:#a83a24}
+@media (prefers-color-scheme:dark){:root{--bg:#191917;--card:#242422;--ink:#f1f0ec;--soft:#a5a39d;--line:#383733;--go:#7cc49d;--go-ink:#10231a;--bad:#f09a85}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:600px;margin:0 auto;padding:48px 20px 80px}
+h1{font-size:30px;line-height:1.2;margin:0 0 8px;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px}.soft{color:var(--soft)}.bad{color:var(--bad)}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:20px}
+ol.menu{padding-left:22px;margin:0 0 14px}ol.menu li{margin-bottom:8px}
+label.f{display:block;margin-bottom:12px;font-size:14px;color:var(--soft)}
+input[type=text],input[type=password]{display:block;width:100%;margin-top:4px;padding:10px 12px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px}
+button{font:inherit;font-weight:600;padding:10px 16px;border-radius:9px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+button.go{background:var(--go);border-color:var(--go);color:var(--go-ink)}button:disabled{opacity:.5;cursor:default}
+button.link{border:0;padding:0;font-weight:400;color:var(--soft);text-decoration:underline}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+code{display:block;font:15px/1.6 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;background:var(--bg);border-radius:9px;padding:10px 12px;margin-bottom:10px}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:10px 0 0}.bar i{display:block;height:100%;background:var(--go)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.opt{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}.opt input{margin-top:5px}
+ul.files{list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums}
+ul.files li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}ul.files li:first-child{border-top:0}
+ul.files span:last-child{color:var(--soft);text-align:right}
+details summary{cursor:pointer}details[open] summary{margin-bottom:10px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1 id="head" role="status">One moment…</h1><p id="sub" class="soft"></p>
+<div class="bar" id="bar" hidden><i></i></div>
+
+<section id="site-set" hidden><h2 id="site-h">1. Your family site</h2>
+<p class="soft">Photos go there as private: you see them, and so does whoever looks after the site, until you share them.</p>
+<form id="site-form"><label class="f">Address<input type="text" name="site" autocomplete="url" spellcheck="false" autocapitalize="off" required></label>
+<label class="f">Your login<input type="text" name="login" autocomplete="username" spellcheck="false" autocapitalize="off" required></label>
+<label class="f">Password<input type="password" name="password" autocomplete="current-password" required></label>
+<p class="bad" role="alert" data-err></p><button class="go">Sign in</button></form></section>
+
+<section id="cam-set" hidden><h2 id="cam-h">2. Your camera</h2>
+<p data-who></p>
+<ol class="menu">
+<li>Put the camera on the same Wi-Fi as this Mac: <b>MENU › Network › Wi-Fi › Wi-Fi Connect › On</b>, then choose the network.</li>
+<li><b>MENU › Network › Cnct./PC Remote › Remote Shoot Setting › Still Img. Save Dest. › Camera Only</b>.</li>
+<li><b>MENU › Network › Cnct./PC Remote › PC Remote Function › PC Remote › On</b>.</li>
+<li><b>MENU › Network › Network Option › Access Authen. Info</b>. Leave that on its screen.</li></ol>
+<div class="row"><button class="go" id="find">Find my camera</button><span class="soft" id="finding" role="status"></span></div>
+<div id="found"></div>
+<form id="cam-form" hidden><p style="margin-top:16px">Now type what the camera shows. Capital letters count.</p>
+<label class="f">User<input type="text" name="user" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required></label>
+<label class="f">Password<input type="text" name="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required></label>
+<p class="bad" role="alert" data-err></p><button class="go">Connect</button></form></section>
+
+<section id="work" hidden><div class="row"><button id="now">Look now</button><button id="pause">Pause</button><button id="trust" class="go" hidden>It is on Camera Only</button><button id="again" hidden>Try the refused ones again</button></div></section>
+
+<section id="list" hidden><h2>Latest</h2><ul class="files" id="files"></ul></section>
+
+<section id="opts" hidden><h2>What to copy</h2>
+<p class="soft" data-who></p>
+<label class="opt"><input type="checkbox" checked disabled><span>Photos (JPEG and HEIF)</span></label>
+<label class="opt"><input type="checkbox" id="raw"><span>RAW files<br><span class="soft">A RAW with a JPEG beside it is kept on the server, but only the JPEG shows on the site.</span></span></label>
+<label class="opt"><input type="checkbox" id="video"><span>Videos<br><span class="soft">Large: a minute of 4K can be more than 1 GB, so they can take hours on a slow connection.</span></span></label>
+<p class="soft" id="left" hidden></p></section>
+
+<section id="help" hidden><details><summary>The camera isn't found</summary>
+<p>Wake it up, and check that it is on the same Wi-Fi as this Mac and that no phone is connected to it. PC Remote has to be on.</p>
+<p><b>In a hotel</b>, the Wi-Fi often keeps devices apart. Then use the camera's own Wi-Fi: on the camera, open <b>MENU › Network › Cnct./PC Remote › PC Remote Function › Wi-Fi Direct Info.</b>, and join the network that it shows with this Mac. When the photos are copied, go back to your usual Wi-Fi and they are sent.</p>
+<p>The camera also goes to sleep by itself. A longer <b>Power Save Start Time</b> in its Setup menu gives a big batch time to finish.</p></details>
+<p style="margin:14px 0 0" class="row"><button class="link" id="cam-again">Set up the camera again</button><button class="link" id="site-again">Sign in to the site again</button><button class="link" id="folder">Show the folder where photos wait</button></p></section>
+</main>
+<script nonce="{{KEY}}">
+"use strict";
+const KEY = "{{KEY}}", $ = s => document.querySelector(s);
+let st = null, choice = null, redo = "", down = false;
+const photos = n => `${n.toLocaleString()} ${n === 1 ? "file" : "files"}`;
+async function call(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Key": KEY }, body: body && JSON.stringify(body) });
+  if (r.status === 403) { location.reload(); throw new Error("reload"); }
+  const a = await r.json();
+  if (!r.ok) throw new Error(a.error || "That didn't work.");
+  return a;
+}
+const act = async body => { try { await call("/do", body); } catch (e) { alertish(e.message); } await tick(); };
+const alertish = m => { $("#sub").textContent = m; };
+const CAM = {
+  setup: ["", ""], paused: ["Paused", "Nothing is copied or sent until you go on."],
+  looking: ["Looking for your camera", "Turn it on near this Mac, on the same Wi-Fi."],
+  refused: ["The camera didn't take its password", "It may have been changed or reset. Set up the camera again below."],
+  onlyhere: ["One camera setting has to change first", "The camera is set to save photos only on the computer, not on its card. Set MENU › Network › Cnct./PC Remote › Remote Shoot Setting › Still Img. Save Dest. to Camera Only."],
+  nocard: ["There is no memory card in the camera", ""],
+  cardbusy: ["The camera is busy", "Close its menu or playback. It is asked again in a minute."],
+  canttell: ["Is the camera set to save on its card?", "Its setting can't be read. Check that MENU › Network › Cnct./PC Remote › Remote Shoot Setting › Still Img. Save Dest. is on Camera Only, then press the button below."],
+  keychain: ["The keychain is locked", "The camera's password is in it. Unlock this Mac, or set up the camera again below."],
+  full: ["This Mac is almost full", "Copying goes on when there are more than 5 GB free."],
+  notallowed: ["macOS doesn't let this app look at your network", "Allow From Camera in System Settings › Privacy & Security › Local Network."],
+  trouble: ["Not everything could be copied", "What was copied is kept, and the rest is tried again by itself."],
+};
+const WEB = {
+  keychain: ["The keychain is locked", "Unlock this Mac, or sign in to the site again below."],
+  signin: ["Your site needs you to sign in again", "The photos wait on this Mac until then."],
+  noroom: ["Your server is full", "The photos wait on this Mac until there is room."],
+  maynot: ["This login may not add photos", "Sign in to the site with one that may."],
+  offline: ["Your server can't be reached right now", "The photos wait on this Mac and are sent by themselves later."],
+};
+function words() {
+  const c = st.camera, w = st.site, waiting = st.counts.here || 0, sent = st.counts.sent || 0, no = st.counts.no || 0;
+  const wait = waiting ? ` ${photos(waiting)} ${waiting === 1 ? "waits" : "wait"} on this Mac.` : "";
+  if (st.paused) return [...CAM.paused, null];
+  if (c.doing === "copying") return [`Copying ${c.n} of ${c.of} from your camera`, `${c.name}. Leave the camera on.`, ((c.n - 1) + c.part / 100) / c.of];
+  if (["refused", "onlyhere", "canttell", "keychain", "nocard", "full", "notallowed"].includes(c.doing)) return [...CAM[c.doing], null];
+  if (WEB[w.doing] && (waiting || w.doing === "signin" || w.doing === "keychain")) return [WEB[w.doing][0], WEB[w.doing][1] + wait, null];
+  if (w.doing === "sending") return [`Sending ${w.n} of ${w.of} to your server`, `${w.name}. The camera can be turned off now.`, ((w.n - 1) + w.part / 100) / w.of];
+  if (c.doing === "rest") return [no ? `${photos(no)} could not be kept by your server` : sent ? "Everything is on your server" : "Nothing new on the camera", no ? "They stay on this Mac." : sent ? `${photos(sent)} so far. New ones go there by themselves while the camera is on.` : "New photos go to your server by themselves.", null];
+  if (CAM[c.doing]) return [CAM[c.doing][0], CAM[c.doing][1] + wait + (c.doing === "looking" && sent ? ` ${photos(sent)} on your server so far.` : ""), null];
+  return ["One moment…", "", null];
+}
+const HOW = { here: "waits on this Mac", sent: "on your server", no: "not kept by the server" };
+const seen = () => st.keeper == null ? "Private on your site: you see them, and so does whoever looks after the site, until you share them."
+  : st.keeper ? `Private on your site: only you and ${st.keeper} see them, until you share them.` : "Private on your site: only you see them, until you share them.";
+function draw() {
+  for (const p of document.querySelectorAll("[data-who]")) p.textContent = seen();
+  const setSite = !st.has_site || redo === "site", setCam = !setSite && (!st.has_camera || redo === "camera"), ready = !setSite && !setCam;
+  $("#site-set").hidden = !setSite; $("#cam-set").hidden = !setCam;
+  $("#site-h").textContent = st.has_site ? "Sign in to your family site" : "1. Your family site";
+  $("#cam-h").textContent = st.has_camera ? "Set up the camera again" : "2. Your camera";
+  for (const id of ["#work", "#opts", "#help"]) $(id).hidden = !ready;
+  const [head, sub, part] = down ? ["From Camera isn't running", "Open the app again.", null] : ready ? words() : ["Photos from your camera to your server", setSite ? "Two steps, once. After that it works by itself." : "One more step.", null];
+  if ($("#head").textContent !== head) $("#head").textContent = head;
+  $("#sub").textContent = sub;
+  $("#bar").hidden = part == null; if (part != null) $("#bar i").style.width = `${Math.round(part * 100)}%`;
+  $("#pause").textContent = st.paused ? "Go on" : "Pause"; $("#now").hidden = st.paused; $("#again").hidden = !st.counts.no; $("#trust").hidden = st.camera.doing !== "canttell";
+  $("#raw").checked = st.raw; $("#video").checked = st.video;
+  const about = [];
+  if (st.left) about.push(`${photos(st.left)} on the card ${st.left === 1 ? "isn't" : "aren't"} copied because of these choices.`);
+  if (st.missed > 0) about.push(`The camera counts ${st.missed} more than it lists. Check the card before you empty it.`);
+  $("#left").hidden = !about.length; $("#left").textContent = about.join(" ");
+  $("#list").hidden = !ready || !st.recent.length;
+  $("#files").replaceChildren(...st.recent.map(f => {
+    const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
+    a.textContent = `${f.name} · ${new Date(f.taken).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+    b.textContent = HOW[f.state] + (f.why ? `: ${f.why}` : ""); li.append(a, b); return li;
+  }));
+}
+async function tick() {
+  try { st = await call("/state"); down = false; } catch (e) { down = true; }
+  if (!st) return;
+  const a = $("#site-form [name=site]"), l = $("#site-form [name=login]");
+  if (!a.value && document.activeElement !== a) a.value = st.address;
+  if (!l.value && document.activeElement !== l) l.value = st.login;
+  draw();
+}
+function form(id, send) {
+  $(id).addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = e.target, b = f.querySelector("button"), err = f.querySelector("[data-err]");
+    b.disabled = true; err.textContent = "";
+    try { await call("/do", send(Object.fromEntries(new FormData(f)))); redo = ""; f.elements.password.value = ""; } catch (x) { err.textContent = x.message; }
+    b.disabled = false; await tick();
+  });
+}
+form("#site-form", d => ({ do: "site", ...d }));
+form("#cam-form", d => ({ do: "camera", ...choice, ...d }));
+$("#find").addEventListener("click", async () => {
+  $("#find").disabled = true; $("#finding").textContent = "Looking, this takes a few seconds…"; $("#found").replaceChildren(); $("#cam-form").hidden = true;
+  try {
+    const { found } = await call("/do", { do: "find" });
+    $("#finding").textContent = found.length ? "" : "Not found yet. Wake the camera up, check steps 1 and 3, and try again.";
+    const box = $("#found");
+    if (found.length) { const p = document.createElement("p"); p.style.marginTop = "16px"; p.textContent = found.length === 1 ? "Does your camera show exactly this fingerprint?" : "Which of these fingerprints does your camera show?"; box.append(p); }
+    for (const f of found) {
+      const c = document.createElement("code"), b = document.createElement("button");
+      c.textContent = f.fingerprint; b.textContent = found.length === 1 ? "Yes, the same" : "This one"; b.style.marginBottom = "14px";
+      b.addEventListener("click", () => { choice = f; box.replaceChildren(c); $("#cam-form").hidden = false; $("#cam-form [name=user]").focus(); });
+      box.append(c, b);
+    }
+  } catch (e) { $("#finding").textContent = e.message; }
+  $("#find").disabled = false;
+});
+$("#now").addEventListener("click", () => act({ do: "now" }));
+$("#pause").addEventListener("click", () => act({ do: "pause", on: !st.paused }));
+$("#trust").addEventListener("click", () => act({ do: "trust" }));
+$("#again").addEventListener("click", () => act({ do: "again" }));
+$("#folder").addEventListener("click", () => act({ do: "folder" }));
+for (const id of ["raw", "video"]) $(`#${id}`).addEventListener("change", () => act({ do: "options", raw: $("#raw").checked, video: $("#video").checked }));
+$("#cam-again").addEventListener("click", () => { redo = "camera"; choice = null; $("#found").replaceChildren(); $("#cam-form").hidden = true; draw(); scrollTo(0, 0); });
+$("#site-again").addEventListener("click", () => { redo = "site"; draw(); scrollTo(0, 0); });
+tick(); setInterval(tick, 1500);
+</script></body></html>

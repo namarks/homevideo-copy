@@ -56,8 +56,11 @@ PHOTOS, DOCUMENTS, OTHER = "Photos and videos", "Documents", "Other files"
 # The moving half of a Live Photo is "IMG_1_HEVC.MOV" beside "IMG_1.HEIC" (as `photos.live_key`
 # reads it), so that a video that is simply called IMG_1.MOV is never taken for it.
 HALF = "_HEVC"
-IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff", ".gif", ".webp"}
+IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".hif", ".png", ".tif", ".tiff", ".gif", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v", ".avi", ".3gp"}
+# A camera's RAW files: only from a program that asks for it (camera/), not on the Add page. Shown
+# like a photo where this computer can open them, else kept in "Other files".
+RAW_EXT = {".arw", ".cr2", ".cr3", ".dng", ".nef", ".orf", ".raf", ".rw2"}
 # Shown on the site when it can be (a PDF), else handed back as it came. No web pages
 # or drawings with scripts in them: opened from here, those would act as this site.
 _OFFICE = "application/vnd.openxmlformats-officedocument."
@@ -105,6 +108,10 @@ def kind_of(name: str) -> str | None:
     ext = Path(name).suffix.lower()
     return ("image" if ext in IMAGE_EXT else "video" if ext in VIDEO_EXT
             else "document" if ext in DOCUMENT_MIME else None)
+
+
+def is_raw(name: str) -> bool:
+    return Path(name).suffix.lower() in RAW_EXT
 
 
 def _pair(name: str) -> str:
@@ -235,11 +242,14 @@ class Added:
         ``sha256`` (of the whole file, or "" where that is too much to work out: then it
         is sent, and compared once it is here). And whoever goes on with a half file
         compares ``sums`` with their own first, and where they differ asks again with
-        its id in ``not``: that half stays as it is, it may be on its way right now."""
+        its id in ``not``: that half stays as it is, it may be on its way right now.
+
+        ``aside`` true, for a RAW whose JPEG is sent too: it is only kept, in "Other files" of
+        their folder, so that no photo is in the library twice."""
         name, size, head = file_name(data.get("name")), data.get("size"), data.get("head")
         if not name:
             raise Refused("That file has no name.")
-        if kind_of(name) is None:
+        if kind_of(name) is None and not is_raw(name):
             raise Refused("This kind of file can't be kept here yet.", 415)
         if not isinstance(size, int) or isinstance(size, bool) or size < 1:
             raise Refused("This file is empty.")
@@ -287,6 +297,7 @@ class Added:
             folder.mkdir()
             self._write(folder, {"by": username, "name": name, "size": size, "head": head,
                                  "modified": modified, "level": level, "logins": logins,
+                                 "aside": is_raw(name) and data.get("aside") is True,
                                  "created": int(time.time())})
         return {"id": folder.name, "have": 0, "piece": PIECE, "sums": []}
 
@@ -478,7 +489,7 @@ class Added:
     def deleted_by(self, username: str) -> list[dict]:
         """What this person deleted and can put back, the last one first."""
         names = self.store.added_names(username)
-        rows = [{"key": k, "name": names.get(k, ""), "kind": kind_of(names.get(k, "")) or "document",
+        rows = [{"key": k, "name": names.get(k, ""), "kind": "image" if is_raw(names.get(k, "")) else kind_of(names.get(k, "")) or "document",
                  "at": d["at"], "until": d["at"] + DELETED_DAYS * 86400}
                 for k, d in self.store.deleted().items() if d["by"] == username and not d["gone"]]
         return sorted(rows, key=lambda r: -r["at"])
@@ -568,7 +579,10 @@ class Added:
         for an old print is when it was scanned)}. Asked twice (an answer got lost), the
         second one hears the same. ``data``: {pieces, level, logins}: the SHA-256 of all
         the pieces' own (hex, one a line), so that what is here is what this sender has,
-        and who may see it."""
+        and who may see it. A RAW that can't be opened is refused (415) like any picture, which may
+        pass; with ``aside`` true here it is kept then, not shown. One that is kept that way
+        (also as `start` said) answers {aside: True}, and is not remembered: sent once more
+        because that answer got lost, it is still there once."""
         with self._lock(sent):
             known = self.store.added_as(username, sent)
             # (Its folder is the last thing to go: one that is still there means that
@@ -586,6 +600,9 @@ class Added:
                 self._write(folder, about)
             if "place" not in about:
                 about = {**about, "sha256": self._read_back(folder, about)}
+            if about.get("aside"):
+                self._aside(username, folder)
+                return {"aside": True}
             # (The same file under two names at once: the second waits, and hears that it is here.)
             with self._lock(f"{username} {about['sha256']}"):
                 if (folder / "data").exists():  # (also when it was only noted where it would go)
@@ -595,7 +612,13 @@ class Added:
                         shutil.rmtree(folder, ignore_errors=True)
                         return {"key": key, "again": True}
                     if "place" not in about:
-                        about = {**about, **self._look(folder / "data", about)}
+                        try:
+                            about = {**about, **self._look(folder / "data", about)}
+                        except Refused as exc:
+                            if exc.status != 415 or not is_raw(about["name"]) or not (data and data.get("aside") is True):
+                                raise
+                            self._aside(username, folder)
+                            return {"aside": True}
                     about = self._put(folder, about)
                 self._half(folder, about)
                 key = (self._as_document if about["kind"] == "document" else self._as_photo)(
@@ -632,7 +655,7 @@ class Added:
     def _look(self, data: Path, about: dict) -> dict:
         """What the file is, once it has proved to be that."""
         name = about["name"]
-        kind, ext = kind_of(name), Path(name).suffix.lower()
+        kind, ext = "image" if is_raw(name) else kind_of(name), Path(name).suffix.lower()
         if about.get("modified"):
             with contextlib.suppress(OSError):
                 os.utime(data, (about["modified"], about["modified"]))

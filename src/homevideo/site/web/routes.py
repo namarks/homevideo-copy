@@ -16,7 +16,9 @@ Routes (all but the login page and static files need a signed-in session):
     GET  /api/me                    who is signed in
     POST /api/me                    {i_am: id | null}: who you are on the family tree
                                     (null: rather not say); ``me`` of /api/family goes by it
-    POST /api/login                 {username, password} -> session cookie
+    POST /api/login                 {username, password} -> session cookie; {user, keeper: who sees
+                                    their private things too, by name (null: nobody else), for a
+                                    login that may add}
     POST /api/logout
     GET  /api/invite/<token>        whose welcome link this is (no session needed)
     POST /api/invite/<token>        {password}: choose a password, get a session
@@ -145,10 +147,12 @@ Routes (all but the login page and static files need a signed-in session):
                                     modified, head, level, logins, not}: a photo, video or document
                                     of their own will be sent, for these people to see: {id, have,
                                     piece, sums}, or {key} when they have it here already, or
-                                    {look: true}: ask again with its whole sha256
+                                    {look: true}: ask again with its whole sha256. {aside: true}
+                                    with a RAW: only keep it, don't show it
     POST /api/add/<id>?at=<bytes>   the next piece of it, as it is (X-Piece-SHA256); 409: {have}
     POST /api/add/<id>/finish       it is all here ({pieces, level, logins}): into the library:
-                                    {key, again}
+                                    {key, again}. {aside: true} with a RAW: if it can't be
+                                    shown, keep it all the same; {aside: true} when it is only kept
     DELETE /api/add/<id>            never mind
     POST /api/phone/check           logins that may add: a photo or video as it is, sent whole by an
                                     iPhone itself while the app is closed (``Authorization: Bearer``
