@@ -16,7 +16,9 @@ Routes (all but the login page and static files need a signed-in session):
     GET  /api/me                    who is signed in
     POST /api/me                    {i_am: id | null}: who you are on the family tree
                                     (null: rather not say); ``me`` of /api/family goes by it
-    POST /api/login                 {username, password} -> session cookie
+    POST /api/login                 {username, password} -> session cookie; {user, keeper: who sees
+                                    their private things too, by name (null: nobody else), for a
+                                    login that may add}
     POST /api/logout
     GET  /api/invite/<token>        whose welcome link this is (no session needed)
     POST /api/invite/<token>        {password}: choose a password, get a session

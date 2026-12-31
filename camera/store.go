@@ -20,6 +20,7 @@ import (
 type settings struct {
 	Site        string   `json:"site"`         // https://…, where the photos go
 	Login       string   `json:"login"`        // who is signed in there
+	Keeper      *string  `json:"keeper"`       // who sees private things there too
 	User        string   `json:"camera_user"`  // what the camera shows
 	Fingerprint string   `json:"camera"`       // the camera itself
 	Model       string   `json:"camera_model"` // what it said it is

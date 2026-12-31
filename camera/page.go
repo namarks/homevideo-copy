@@ -102,7 +102,7 @@ func (p *page) state() map[string]any {
 	defer p.mu.Unlock()
 	return map[string]any{"camera": p.cam, "site": p.web, "left": p.left, "missed": p.missed, "seen": p.seen, "last": last,
 		"counts": counts, "recent": recent, "paused": set.Paused, "raw": set.Raw, "video": set.Video,
-		"model": set.Model, "address": set.Site, "login": set.Login, "folder": p.photos,
+		"model": set.Model, "address": set.Site, "login": set.Login, "keeper": set.Keeper, "folder": p.photos,
 		"has_camera": set.Fingerprint != "", "has_site": in.Token != "" || p.web.Doing == "keychain"}
 }
 
@@ -117,7 +117,7 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		password, _ := ask["password"].(string)
 		ctx, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
-		token, err := newSite(base, "").signIn(ctx, word("login"), password)
+		token, keeper, err := newSite(base, "").signIn(ctx, word("login"), password)
 		var r *refusal
 		if errors.As(err, &r) && r.say != "" {
 			return nil, errors.New("Your site says: " + r.say)
@@ -127,7 +127,7 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		if err := p.secret.setSite(signedIn{base, token}); err != nil {
 			return nil, err
 		}
-		err = p.change(func(s *settings) { s.Site, s.Login = base, word("login") })
+		err = p.change(func(s *settings) { s.Site, s.Login, s.Keeper = base, word("login"), keeper })
 		poke(p.webWake)
 		return nil, err
 	case "find":

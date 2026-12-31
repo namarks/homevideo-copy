@@ -56,11 +56,13 @@ def test_camera_program_sends_to_the_site(adding, tmp_path, monkeypatch):
     monkeypatch.setattr(added_mod, "PIECE", 1000)  # (many pieces)
     call = _login(base, "ben")
     before = set(_seen(call, base))
+    assert app.store.keeper() == "ben"  # (so nobody else sees them)
     files = {"DSC00001.JPG": _jpeg("green", (900, 700)), "beside.ARW": RAW, "alone.ARW": RAW + b"4"}
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
     run = subprocess.run(["go", "test", "-count=1", "-run", "TestRealSite", "-v", "."], cwd=CAMERA, text=True,
                          capture_output=True, env={**os.environ, "FROM_CAMERA_SITE": base, "FROM_CAMERA_LOGIN": "ben",
+                                                   "FROM_CAMERA_KEEPER": "",
                                                    "FROM_CAMERA_PASSWORD": "testpassword",
                                                    "FROM_CAMERA_FILES": os.pathsep.join(str(tmp_path / n) for n in files)})
     assert run.returncode == 0 and "SKIP" not in run.stdout, run.stdout + run.stderr
@@ -70,3 +72,13 @@ def test_camera_program_sends_to_the_site(adding, tmp_path, monkeypatch):
     assert (root / "ben" / "Other files" / "beside.ARW").read_bytes() == RAW
     assert (root / "ben" / "Other files" / "alone.ARW").read_bytes() == files["alone.ARW"]
     assert next(root.glob("ben/Photos and videos/*/DSC00001.JPG")).read_bytes() == files["DSC00001.JPG"]
+
+
+def test_who_else_sees_it_is_said_at_sign_in(adding):
+    app, base, _ = adding
+    keeper = app.store.keeper()
+    assert keeper != "walt" and app.can_add(app.store.get_user("walt"))
+    for name in (keeper, "walt"):
+        said = _post(_login(base, name), f"{base}/api/login", {"username": name, "password": "testpassword"})[1]
+        assert said["keeper"] == (None if name == keeper else next(
+            u["display_name"] for u in app.store.users() if u["username"] == keeper))

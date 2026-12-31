@@ -120,17 +120,22 @@ func (s *site) json(ctx context.Context, path string, body any) (map[string]any,
 }
 
 // signIn: what this computer is signed in with from then on. The password isn't kept.
-func (s *site) signIn(ctx context.Context, name, password string) (string, error) {
-	_, res, err := s.json(ctx, "/api/login", map[string]string{"username": name, "password": password})
+// keeper: who sees private things there besides them ("": nobody; nil: the site didn't say).
+func (s *site) signIn(ctx context.Context, name, password string) (token string, keeper *string, err error) {
+	said, res, err := s.json(ctx, "/api/login", map[string]string{"username": name, "password": password})
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	if v, ok := said["keeper"]; ok {
+		name, _ := v.(string)
+		keeper = &name
 	}
 	for _, c := range res.Cookies() {
 		if c.Name == sessionCookie && c.Value != "" {
-			return c.Value, nil
+			return c.Value, keeper, nil
 		}
 	}
-	return "", errors.New("your site answered, but didn't sign this computer in")
+	return "", nil, errors.New("your site answered, but didn't sign this computer in")
 }
 
 func status(err error) int {

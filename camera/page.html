@@ -32,13 +32,14 @@ details summary{cursor:pointer}details[open] summary{margin-bottom:10px}
 <div class="bar" id="bar" hidden><i></i></div>
 
 <section id="site-set" hidden><h2 id="site-h">1. Your family site</h2>
-<p class="soft">Photos go there and only you see them, until you share them.</p>
+<p class="soft">Photos go there as private: you see them, and so does whoever looks after the site, until you share them.</p>
 <form id="site-form"><label class="f">Address<input type="text" name="site" autocomplete="url" spellcheck="false" autocapitalize="off" required></label>
 <label class="f">Your login<input type="text" name="login" autocomplete="username" spellcheck="false" autocapitalize="off" required></label>
 <label class="f">Password<input type="password" name="password" autocomplete="current-password" required></label>
 <p class="bad" role="alert" data-err></p><button class="go">Sign in</button></form></section>
 
 <section id="cam-set" hidden><h2 id="cam-h">2. Your camera</h2>
+<p data-who></p>
 <ol class="menu">
 <li>Put the camera on the same Wi-Fi as this Mac: <b>MENU › Network › Wi-Fi › Wi-Fi Connect › On</b>, then choose the network.</li>
 <li><b>MENU › Network › Cnct./PC Remote › Remote Shoot Setting › Still Img. Save Dest. › Camera Only</b>.</li>
@@ -56,6 +57,7 @@ details summary{cursor:pointer}details[open] summary{margin-bottom:10px}
 <section id="list" hidden><h2>Latest</h2><ul class="files" id="files"></ul></section>
 
 <section id="opts" hidden><h2>What to copy</h2>
+<p class="soft" data-who></p>
 <label class="opt"><input type="checkbox" checked disabled><span>Photos (JPEG and HEIF)</span></label>
 <label class="opt"><input type="checkbox" id="raw"><span>RAW files<br><span class="soft">A RAW with a JPEG beside it is kept on the server, but only the JPEG shows on the site.</span></span></label>
 <label class="opt"><input type="checkbox" id="video"><span>Videos<br><span class="soft">Large: a minute of 4K can be more than 1 GB, so they can take hours on a slow connection.</span></span></label>
@@ -114,7 +116,10 @@ function words() {
   return ["One moment…", "", null];
 }
 const HOW = { here: "waits on this Mac", sent: "on your server", no: "not kept by the server" };
+const seen = () => st.keeper == null ? "Private on your site: you see them, and so does whoever looks after the site, until you share them."
+  : st.keeper ? `Private on your site: only you and ${st.keeper} see them, until you share them.` : "Private on your site: only you see them, until you share them.";
 function draw() {
+  for (const p of document.querySelectorAll("[data-who]")) p.textContent = seen();
   const setSite = !st.has_site || redo === "site", setCam = !setSite && (!st.has_camera || redo === "camera"), ready = !setSite && !setCam;
   $("#site-set").hidden = !setSite; $("#cam-set").hidden = !setCam;
   $("#site-h").textContent = st.has_site ? "Sign in to your family site" : "1. Your family site";

@@ -33,7 +33,15 @@ class Accounts:
 
     def signed_in(self, username: str):
         token = self.app.store.new_session(username)
-        return self.send_json({"user": me(self.app.store.session_user(token))},
+        user = self.app.store.session_user(token)
+        more = {}
+        if self.app.can_add(user):
+            # For a program that sends photos (camera/): who sees private things besides them,
+            # by name, or null when that is they themselves.
+            keeper = self.app.store.keeper()
+            more["keeper"] = None if keeper == username else next(
+                (u["display_name"] for u in self.app.store.users() if u["username"] == keeper), None)
+        return self.send_json({"user": me(user), **more},
                               cookie=self.cookie(token, SESSION_DAYS * 86400))
 
     # ---- welcome links and passwords ----

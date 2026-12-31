@@ -41,6 +41,7 @@ const until = async (what, test) => {
     await page.click("#site-form button");
 
     await page.waitForSelector("#find:visible");
+    assert.equal(await page.textContent("#cam-set [data-who]"), "Private on your site: only you and Pat see them, until you share them.");
     await shoot("2-camera");
     await page.click("#find");
     await page.waitForSelector(`#found code:text-is("${print}")`);

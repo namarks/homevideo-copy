@@ -76,7 +76,7 @@ func (s *pretendSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "token"})
-		say(200, map[string]any{"user": map[string]any{}})
+		say(200, map[string]any{"user": map[string]any{}, "keeper": "Pat"})
 		return
 	}
 	if c, err := r.Cookie(sessionCookie); err != nil || c.Value != "token" {
@@ -662,6 +662,9 @@ func TestThePageIsOnlyForItself(t *testing.T) {
 	if said := do(map[string]any{"do": "site", "site": s.site.URL, "login": "sam", "password": "secret words"}); !strings.Contains(said, "ok") {
 		t.Error(said)
 	}
+	if _, said := ask("GET", "/state", pageHost, p.key, ""); !strings.Contains(said, `"keeper":"Pat"`) {
+		t.Error("it isn't said who else sees them")
+	}
 	addr := s.cam.l.Addr().String()
 	if said := do(map[string]any{"do": "camera", "addr": addr, "fingerprint": s.cam.print, "user": "cam", "password": "nope"}); !strings.Contains(said, "didn't take") {
 		t.Error(said)
@@ -688,9 +691,12 @@ func TestRealSite(t *testing.T) {
 		t.Skip("no site")
 	}
 	to := newSite(base, "")
-	token, err := to.signIn(context.Background(), os.Getenv("FROM_CAMERA_LOGIN"), os.Getenv("FROM_CAMERA_PASSWORD"))
+	token, keeper, err := to.signIn(context.Background(), os.Getenv("FROM_CAMERA_LOGIN"), os.Getenv("FROM_CAMERA_PASSWORD"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if keeper == nil || *keeper != os.Getenv("FROM_CAMERA_KEEPER") {
+		t.Errorf("who else sees them: %v", keeper)
 	}
 	to.token = token
 	for _, place := range filepath.SplitList(os.Getenv("FROM_CAMERA_FILES")) {
