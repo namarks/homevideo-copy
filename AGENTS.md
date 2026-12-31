@@ -111,6 +111,8 @@ src/homevideo/
   faces/      `homevideo faces`: native face engine (buffalo_l via onnxruntime), faces.db,
               read-only Immich export + import (replacing Immich), video scan,
               tracks, people per video, clustering and naming (scan/tracks/cluster/...)
+camera/       From Camera, a small program for a Mac (Go): photos from a Sony camera on the same
+              Wi-Fi to the site, by themselves; its README says how it works and its rules
 prompts/      prompt + answer schema for describing a tape from its sheets
 scripts/      describe_tapes.py: runs Codex over indexed tapes to write events.json;
               deploy-site.sh: move the family site's checkout, restart when needed;
@@ -359,6 +361,12 @@ neither. The file stays put for 30 days (`DELETED_DAYS`), and "Recently deleted"
 only for whoever deleted it) puts it back as it was or deletes it for good (`Added.erase`: the
 file, the pictures made of it, what was written about it; its number and its
 name in the folder are never used again, so nothing new inherits an old link or picture). Only files under DIR can be deleted, whatever a row says.
+
+A camera's RAW files (`added.RAW_EXT`) are taken from a program that sends them, not offered on
+the page: a photo like any other where this computer can open them, else kept in "Other files".
+With `aside: true` in `POST /api/add` (a RAW whose JPEG is sent too) it is only kept, so that no
+photo is in the library twice; `finish` then answers `{aside: true}` and no key. The one that does
+this is `camera/`.
 
 What an iPhone sends by itself while the app is closed (`web/phone.py`): iOS does the
 sending for the app (PhotoKit's background upload), one request per photo with the whole
