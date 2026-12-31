@@ -149,6 +149,10 @@ func (s *pretendSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			say(409, map[string]any{"error": "The file isn't all here yet.", "have": 0})
 			return
 		}
+		if logins, ok := ask["logins"].([]any); ask["level"] != "private" || !ok || len(logins) != 0 {
+			say(400, map[string]any{"error": "Say who can see it."})
+			return
+		}
 		if only, _ := ask["aside"].(bool); only && rawExt[extOf(h.name)] {
 			h.aside = true
 		}

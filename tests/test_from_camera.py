@@ -1,6 +1,7 @@
 """camera/ (Go: photos from a camera to the site, by themselves) sends to the real site, and what
 the site does with a camera's own kinds of files."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -57,6 +58,11 @@ def test_camera_program_sends_to_the_site(adding, tmp_path, monkeypatch):
     call = _login(base, "ben")
     before = set(_seen(call, base))
     assert app.store.keeper() == "ben"  # (so nobody else sees them)
+    # (One of them was begun on the Add page, for everyone, and never finished: it is private now.)
+    picture = _jpeg("green", (900, 700))
+    code, half = _post(call, f"{base}/api/add", {"name": "DSC00001.JPG", "size": len(picture), "level": "family",
+                                                 "head": hashlib.sha256(picture).hexdigest()})
+    assert code == 200 and _post(call, f"{base}/api/add/{half['id']}?at=0", raw=picture[:1000])[0] == 200
     files = {"DSC00001.JPG": _jpeg("green", (900, 700)), "beside.ARW": RAW, "alone.ARW": RAW + b"4"}
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)

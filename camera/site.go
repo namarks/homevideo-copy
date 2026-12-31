@@ -267,7 +267,8 @@ func (s *site) pieces(ctx context.Context, f *os.File, id string, raw bool, at, 
 		progress(at)
 	}
 	all := sha256.Sum256([]byte(strings.Join(sums, "\n")))
-	finish := map[string]any{"pieces": hex.EncodeToString(all[:])}
+	// (Said again: this may go on with a half that was begun on the Add page, for more people.)
+	finish := map[string]any{"pieces": hex.EncodeToString(all[:]), "level": "private", "logins": []string{}}
 	said, _, err := s.json(ctx, "/api/add/"+id+"/finish", finish)
 	if raw && status(err) == http.StatusUnsupportedMediaType {
 		// The site couldn't open it to show it. That may pass; if it doesn't, it is only to be kept.
