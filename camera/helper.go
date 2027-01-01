@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -28,6 +30,10 @@ type beginning struct {
 	Dir      string `json:"dir"`    // for the settings and records of this login
 	Photos   string `json:"photos"` // where files wait
 	Password string `json:"password"`
+	// The app sends by itself: this only copies, and hands over what it has (see `handOver`).
+	Collect bool   `json:"collect"`
+	Free    uint64 `json:"free"` // bytes to leave free here, if not as usual
+	Log     string `json:"log"`  // a file for what goes wrong, where an app can't catch it itself
 	session
 }
 
@@ -70,6 +76,16 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	if err := os.MkdirAll(b.Photos, 0o755); err != nil {
 		return err
 	}
+	if b.Log != "" {
+		if info, err := os.Stat(b.Log); err == nil && info.Size() > 1<<20 {
+			os.Remove(b.Log)
+		}
+		if f, err := os.OpenFile(b.Log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			defer f.Close()
+			log.SetOutput(f)
+			defer log.SetOutput(os.Stderr)
+		}
+	}
 	alone, err := os.OpenFile(filepath.Join(b.Dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -84,8 +100,13 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	}
 	c := newCollector(s, &secrets{given: true, kept: map[string]string{}})
 	c.secret.set("camera", b.Password)
-	if err := b.session.give(c); err != nil {
-		return err
+	if b.Free > 0 {
+		c.keepFree = b.Free
+	}
+	if !b.Collect {
+		if err := b.session.give(c); err != nil {
+			return err
+		}
 	}
 	if ready == nil {
 		ready = func(*collector) {}
@@ -105,7 +126,11 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	var work sync.WaitGroup
-	for _, loop := range []func(context.Context){c.cameraLoop, c.siteLoop, func(ctx context.Context) { c.report(ctx, say) }} {
+	loops := []func(context.Context){c.cameraLoop, func(ctx context.Context) { c.report(ctx, say) }}
+	if !b.Collect {
+		loops = append(loops, c.siteLoop)
+	}
+	for _, loop := range loops {
 		work.Add(1)
 		go func() { defer work.Done(); loop(ctx) }()
 	}
@@ -122,18 +147,25 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 		answer := func() {
 			var got any
 			var err error
-			if ask["do"] == "session" {
+			switch ask["do"] {
+			case "waiting", "given", "sent", "refused", "lost":
+				if !b.Collect {
+					err = errors.New("the sending isn't done by the app")
+				} else {
+					got, err = c.handOver(ask)
+				}
+			case "session":
 				var s session
 				if err = json.Unmarshal(line, &s); err == nil {
 					err = s.give(c)
 				}
 				ready(c)
-			} else {
+			default:
 				got, err = p.do(ctx, ask)
 			}
 			answer := map[string]any{"n": ask["n"]}
 			if more, ok := got.(map[string]any); ok {
-				answer["found"] = more["found"]
+				maps.Copy(answer, more)
 			}
 			if err != nil {
 				answer["error"] = err.Error()
@@ -158,6 +190,49 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	case <-time.After(3 * time.Second):
 	}
 	return nil
+}
+
+// handOver is for an app that sends by itself.
+//
+//	waiting  the files to send, what was taken last first, and those that the app has (with its "ref")
+//	given    the app has taken the file over, and calls it "ref"
+//	sent     the server has read it back whole; a copy that is still here goes
+//	refused  the server won't get it, "why"; not copied again until somebody wants that
+//	lost     the app doesn't have it any more, or it is gone here: it is copied again
+func (c *collector) handOver(ask map[string]any) (any, error) {
+	word := func(name string) string { s, _ := ask[name].(string); return s }
+	if ask["do"] == "waiting" {
+		files := []map[string]any{}
+		for _, one := range append(c.all(here), c.all(given)...) {
+			files = append(files, map[string]any{"key": one.Key, "name": one.Name, "place": one.Place, "size": one.Size,
+				"taken": one.Taken.Unix(), "aside": one.Aside, "ref": one.Ref})
+		}
+		return map[string]any{"files": files}, nil
+	}
+	all := c.all("")
+	i := slices.IndexFunc(all, func(k keyed) bool { return k.Key == word("key") })
+	if i < 0 {
+		return nil, errors.New("no such file")
+	}
+	one := all[i]
+	if one.State != here && one.State != given { // (said twice)
+		return nil, nil
+	}
+	switch ask["do"] {
+	case "given":
+		one.State, one.Place, one.Ref = given, "", word("ref")
+		return nil, c.put(one.Key, one.record)
+	case "sent":
+		return nil, c.isSent(one, "")
+	case "refused":
+		one.State, one.Why, one.Ref = refused, word("why"), ""
+		return nil, c.put(one.Key, one.record)
+	}
+	if one.State == given {
+		return nil, c.lose(one.Key)
+	}
+	_, err := c.gone(one)
+	return nil, err
 }
 
 // report says how things stand, whenever that has changed.

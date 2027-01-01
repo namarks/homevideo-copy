@@ -351,7 +351,8 @@ still arriving is in `DIR/.sending`. DIR is never created by the site (an unmoun
 "Put them in an album?" on the same page (add.js, `albumHtml`): a new album or one that is
 there; each file is put in it (`POST /api/albums/<n>`) as soon as it has arrived. The album
 gives nobody the right to see anything: each login finds in it what it may see. A video that
-was added gets its copy for playing at once (`Photos.make_ready`), not at night.
+was added gets its copy for playing at once (`Photos.make_ready`), not at night,
+unless this computer's own disk is short of room (`SCREEN_FREE`).
 Until there is a second copy of DIR (`--family-backed-up` says there is), the page tells
 people to keep their own. The file input has no `accept`: with one, an iPhone sends a
 converted copy instead of the photo itself.

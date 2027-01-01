@@ -80,7 +80,7 @@ func pretendCamera(t *testing.T) *pretend {
 	cfg.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.2:0") // (not this computer's own address, as `look` sees it)
 	if err != nil {
-		l, err = net.Listen("tcp", "127.0.0.1:0") // (a Mac has only this one)
+		l, err = net.Listen("tcp", "127.0.0.1:0") // (a Mac has only this one, see TestMain)
 	}
 	if err != nil {
 		t.Fatal(err)
