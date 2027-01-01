@@ -119,9 +119,7 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 		if json.Unmarshal(line, &ask) != nil {
 			continue
 		}
-		work.Add(1)
-		go func() { // (looking for the camera takes a while, and "pause" shouldn't wait for it)
-			defer work.Done()
+		answer := func() {
 			var got any
 			var err error
 			if ask["do"] == "session" {
@@ -141,7 +139,15 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 				answer["error"] = err.Error()
 			}
 			say(answer)
-		}()
+		}
+		// One after the other, so that the last word counts: a sign-out after a new session.
+		// Only what asks the camera takes a while, and nothing should have to wait for it.
+		if ask["do"] != "find" && ask["do"] != "camera" {
+			answer()
+			continue
+		}
+		work.Add(1)
+		go func() { defer work.Done(); answer() }()
 	}
 	// The app is gone. The camera is left as it should be, if it still answers.
 	stop()

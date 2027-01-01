@@ -158,6 +158,18 @@ func TestHelperForAnApp(t *testing.T) {
 		return counts["sent"] == float64(3)
 	})
 
+	// What is said last counts: signed in and out at once, they are signed out.
+	for range 5 {
+		a.say(map[string]any{"do": "session", "site": s.site.URL, "token": "token", "login": "someone"})
+		a.say(map[string]any{"do": "session", "site": s.site.URL, "token": "", "login": "someone"})
+		a.say(map[string]any{"do": "pause", "on": true})
+		a.ask(1, map[string]any{"do": "pause", "on": false})
+		m := a.until("how it stands", func(m map[string]any) bool { return m["state"] != nil })["state"].(map[string]any)
+		if m["paused"] != false || m["has_site"] != false {
+			t.Fatal(m)
+		}
+	}
+
 	// Only one at a time works on the same things.
 	b, _ := json.Marshal(first)
 	if err := helper(strings.NewReader(string(b)+"\n"), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "another") {
