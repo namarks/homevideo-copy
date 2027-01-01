@@ -181,20 +181,20 @@ DATE_TAGS = ("DateTimeOriginal", "SubSecDateTimeOriginal", "CreationDate", "Crea
 
 
 def _own_date(path: str) -> str | None:
-    """The same from what the site reads of a file itself, for a computer without exiftool."""
+    """The same from what the site reads of a file itself, for a computer without exiftool.
+    OSError: it could not be read."""
     from ..site import exif, videotags
 
-    try:
-        said = videotags.says(path) if Path(path).suffix.lower() in VIDEO_EXT else exif.summary(exif.read(path))
-    except OSError:
-        return None
+    said = videotags.says(path) if Path(path).suffix.lower() in VIDEO_EXT else exif.summary(exif.read(path, strict=True))
     return said["taken"][:19].replace("T", " ") + "+00" if "taken" in said else None
 
 
-def dates_taken(paths: list[str], exiftool: str | None = None, guess: bool = True) -> dict[str, str]:
+def dates_taken(paths: list[str], exiftool: str | None = None, guess: bool = True,
+                read: set | None = None) -> dict[str, str]:
     """path -> ISO local date taken, from exiftool (batches of 200; without it, as far as
     the site can read the file itself), else file mtime
-    (not ``guess``: only what the file itself says)."""
+    (not ``guess``: only what the file itself says). ``read`` collects the files that could
+    be read, so that one without a date can be told from one that gave no answer."""
     out: dict[str, str] = {}
     tool = exiftool or find_tool("exiftool")
     if tool:
@@ -208,13 +208,20 @@ def dates_taken(paths: list[str], exiftool: str | None = None, guess: bool = Tru
             except ValueError:
                 rows = []
             for row in rows:
+                if read is not None:
+                    read.add(row.get("SourceFile"))
                 for tag in DATE_TAGS:
                     iso = _iso(row.get(tag))
                     if iso:
                         out[row.get("SourceFile")] = iso
                         break
     for p in () if tool else paths:
-        iso = _own_date(p)
+        try:
+            iso = _own_date(p)
+        except OSError:
+            continue
+        if read is not None:
+            read.add(p)
         if iso:
             out[p] = iso
     for p in paths if guess else ():

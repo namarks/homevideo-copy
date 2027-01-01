@@ -581,7 +581,8 @@ class Added:
                 continue
             if r["taken_at"] == time.strftime("%Y-%m-%d %H:%M:%S+00", time.localtime(made)):
                 guessed.append(r)
-        says = dates_taken([r["path"] for r in guessed], guess=False)
+        read: set[str] = set()
+        says = dates_taken([r["path"] for r in guessed], guess=False, read=read)
         new = [(says[r["path"]], r) for r in guessed if says.get(r["path"], r["taken_at"]) != r["taken_at"]]
         if new:
             with self.faces.connect(write=True) as db:
@@ -592,7 +593,7 @@ class Added:
                                (day, r["id"], r["taken_at"]))
             print(f"add: {len(new)} of {len(rows)} added photos and videos have the day they were taken now",
                   flush=True)
-        if not unseen and (says or not guessed):  # (nothing said by any may be a reader that failed)
+        if not unseen and all(r["path"] in read for r in guessed):  # (else the rest next time)
             self.store.set_setting("right_days", "1")
         return len(new)
 

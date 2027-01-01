@@ -20,6 +20,7 @@ from test_site_visibility import _get, _login, site  # noqa: F401  (fixture)
 
 from homevideo import tools
 from homevideo.faces import new_photos
+from homevideo.site import added as added_mod
 from homevideo.site import videotags
 
 JS = Path(__file__).parents[1] / "src/homevideo/site/static/js"
@@ -147,7 +148,12 @@ def test_what_was_added_before_gets_its_own_day_once(adding, tmp_path, monkeypat
             app.photos._cache = None
             app.photos.catalog()
             return {r["id"]: r["date"] for r in _get(walt, f"{base}/api/items")[1]["items"] if r["id"] in keys.values()}
-        assert app.added.right_days() == 2
+        # One file gives no answer: the other is put right, and that one is asked again later.
+        real = added_mod.dates_taken
+        monkeypatch.setattr(added_mod, "dates_taken", lambda paths, **how: real([p for p in paths if "Said" not in p], **how))
+        assert app.added.right_days() == 1 and app.store.setting("right_days") is None
+        monkeypatch.setattr(added_mod, "dates_taken", real)
+        assert app.added.right_days() == 1 and app.store.setting("right_days") == "1"
         assert days() == {keys["DSC1.JPG"]: "2026-03-03 08:30:00+00", keys["Scan.jpg"]: guess,
                           keys["Said.jpg"]: "1978", keys["Other.jpg"]: "2001-01-01 10:00:00+00"}
         with app.faces.connect() as db:
@@ -157,6 +163,14 @@ def test_what_was_added_before_gets_its_own_day_once(adding, tmp_path, monkeypat
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+@needs_ffmpeg
+def test_a_file_without_a_date_is_told_from_one_that_gives_no_answer(tmp_path, reader):
+    plain, gone, read = _movie(tmp_path / "plain.mp4", "-metadata", "creation_time="), tmp_path / "gone.jpg", set()
+    photo = _photo(tmp_path)
+    said = new_photos.dates_taken([str(p) for p in (plain, gone, photo)], guess=False, read=read)
+    assert set(said) == {str(photo)} and read == {str(plain), str(photo)}
 
 
 @needs_ffmpeg
