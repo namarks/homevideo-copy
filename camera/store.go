@@ -88,7 +88,11 @@ func openStore(dir, photos string) (*store, error) {
 		}
 	}
 	for k, r := range s.records {
-		if r.Place != "" && !filepath.IsAbs(r.Place) {
+		if r.Place == "" || filepath.IsAbs(r.Place) {
+			continue
+		}
+		// (An earlier version wrote a path from where it was started, if it was given such a folder.)
+		if _, err := os.Lstat(r.Place); err != nil {
 			r.Place = filepath.Join(s.photos, r.Place)
 			s.records[k] = r
 		}

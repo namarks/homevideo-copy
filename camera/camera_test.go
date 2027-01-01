@@ -637,6 +637,14 @@ func TestStoppedAtAnyMoment(t *testing.T) {
 	if again, err := openStore(s.store.dir, moved); err != nil || len(again.all(here)) != 1 || !strings.HasPrefix(again.all(here)[0].Place, moved) {
 		t.Errorf("lost when its folder moves: %v", err)
 	}
+	// (So did an earlier version with a folder that was given from where it was started.)
+	t.Chdir(filepath.Dir(moved))
+	b, _ := json.Marshal(map[string]record{"k": {Name: "a", Place: strings.TrimPrefix(again.all(here)[0].Place, s.photos+"/"), State: here}})
+	b = bytes.Replace(b, []byte(`"place":"`), []byte(`"place":"moved/`), 1)
+	os.WriteFile(filepath.Join(s.store.dir, "files.json"), b, 0o600)
+	if old, err := openStore(s.store.dir, "moved"); err != nil || len(old.all(here)) != 1 {
+		t.Errorf("an older list loses its files: %v", err)
+	}
 	os.WriteFile(filepath.Join(s.store.dir, "files.json"), []byte("{"), 0o600)
 	if _, err := openStore(s.store.dir, s.photos); err == nil {
 		t.Error("a broken list is taken for an empty one")
