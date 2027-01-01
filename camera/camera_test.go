@@ -413,6 +413,13 @@ func TestFoundOnTheNetwork(t *testing.T) {
 	if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNewNet) {
 		t.Errorf("a new network: %v", err)
 	}
+	// Also when it is on another one, too, that it does know.
+	here, other := s.nets()[0], netip.MustParsePrefix("127.0.0.4/30")
+	s.nets = func() []netip.Prefix { return []netip.Prefix{other, here} }
+	s.change(func(x *settings) { x.Nets = []string{other.String()} })
+	if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNotFound) {
+		t.Errorf("a new network beside a known one: %v", err)
+	}
 	s.asked = true
 	if n := s.visit(t); n != 1 || s.settings().Known[0] != addr {
 		t.Error("a camera with a new address isn't found")

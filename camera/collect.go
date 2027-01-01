@@ -267,7 +267,8 @@ func (c *collector) reach(ctx context.Context, set settings) (dialer, func(), er
 	// The whole network is asked only where the camera was found before, now and then, and when
 	// somebody wants it: at work or in a hotel nobody likes a computer that tries every door.
 	on := fmt.Sprint(nets)
-	before := slices.ContainsFunc(nets, func(p netip.Prefix) bool { return slices.Contains(set.Nets, p.Masked().String()) })
+	known := slices.DeleteFunc(slices.Clone(nets), func(p netip.Prefix) bool { return !slices.Contains(set.Nets, p.Masked().String()) })
+	before := len(known) > 0
 	c.mu.Lock()
 	asked := c.asked
 	due := asked || before && (on != c.sweptOn || time.Since(c.swept) >= waits.sweep)
@@ -280,6 +281,9 @@ func (c *collector) reach(ctx context.Context, set settings) (dialer, func(), er
 	}
 	if !due || len(nets) == 0 {
 		return nil, nil, errNotFound
+	}
+	if !asked { // (it may be on two networks at once, and know one)
+		nets = known
 	}
 	all, blocked := look(ctx, nets, c.port)
 	for _, f := range all {
