@@ -561,10 +561,45 @@ class Added:
                 except (Refused, OSError, sqlite3.Error) as exc:
                     print(f"add: {key} is not deleted for good yet: {exc}", flush=True)
 
+    def right_days(self) -> int:
+        """Photos and videos that came while the site didn't find exiftool went by their
+        file's date, in the time of the computer the site runs on. Each that says itself when
+        it was taken gets that, once; how many did. Only what still has that guess: nothing
+        that says otherwise for another reason, and no date the family gave (site.db has
+        those). What it was stays in faces.db (meta ``day_was:<media id>``)."""
+        if self.store.setting("right_days"):
+            return 0
+        with self.faces.connect() as db:
+            rows = db.execute("SELECT id, path, taken_at FROM media WHERE library LIKE 'Added by %'").fetchall()
+        guessed, unseen = [], 0
+        for r in rows:
+            try:
+                made = Path(r["path"]).stat().st_mtime
+            except OSError:
+                # (Deleted for good, or the share is away: then all of it is looked at again.)
+                unseen += not self.there()
+                continue
+            if r["taken_at"] == time.strftime("%Y-%m-%d %H:%M:%S+00", time.localtime(made)):
+                guessed.append(r)
+        says = dates_taken([r["path"] for r in guessed], guess=False)
+        new = [(says[r["path"]], r) for r in guessed if says.get(r["path"], r["taken_at"]) != r["taken_at"]]
+        if new:
+            with self.faces.connect(write=True) as db:
+                for day, r in new:
+                    db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)",
+                               (f"day_was:{r['id']}", r["taken_at"]))
+                    db.execute("UPDATE media SET taken_at = ? WHERE id = ? AND taken_at = ?",
+                               (day, r["id"], r["taken_at"]))
+            print(f"add: {len(new)} of {len(rows)} added photos and videos have the day they were taken now",
+                  flush=True)
+        if not unseen and (says or not guessed):  # (nothing said by any may be a reader that failed)
+            self.store.set_setting("right_days", "1")
+        return len(new)
+
     def keep_tidy(self) -> None:
         """In the background for as long as the site runs."""
         while True:
-            for work in (self.catch_up, self.expire):
+            for work in (self.catch_up, self.right_days, self.expire):
                 try:
                     work()
                 except (OSError, sqlite3.Error) as exc:

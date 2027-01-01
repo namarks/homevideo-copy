@@ -3,6 +3,7 @@ server's computer is in, and whichever the computer is in that looks at it."""
 
 import datetime as dt
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -118,6 +119,44 @@ def test_what_someone_adds_is_of_its_own_day(adding, tmp_path, zone):  # noqa: F
         assert row["date"] == "2026-03-03 08:30:00+00"
         info = _get(walt, f"{base}/api/photo/{out['key'][6:]}")[1]
         assert info["taken"] == "2026-03-03T08:30:00+09:00"
+
+
+@needs_ffmpeg
+def test_what_was_added_before_gets_its_own_day_once(adding, tmp_path, monkeypatch):  # noqa: F811
+    """What came while exiftool wasn't found had its file's date, in the server's time."""
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:
+        app, base, root = adding
+        walt = _login(base, "walt")
+        scan = _jpeg_with(tmp_path, tiff([(0x010F, 2, "Scanner")])).read_bytes()
+        keys = {}
+        for name, data in (("DSC1.JPG", _photo(tmp_path).read_bytes()), ("Scan.jpg", scan),
+                           ("Said.jpg", _photo(tmp_path).read_bytes() + b"1"), ("Other.jpg", _photo(tmp_path).read_bytes() + b"2")):
+            keys[name] = int(_add(walt, base, name, data)[1]["key"][6:])
+        guess, moment = "2026-03-02 15:30:00+00", MORNING.timestamp()
+        with app.faces.connect(write=True) as db:
+            for name, mid in keys.items():
+                path = db.execute("SELECT path FROM media WHERE id = ?", (mid,)).fetchone()["path"]
+                os.utime(path, (moment, moment))
+                db.execute("UPDATE media SET taken_at = ? WHERE id = ?",
+                           ("2001-01-01 10:00:00+00" if name == "Other.jpg" else guess, mid))
+        app.store.set_photo_date(keys["Said.jpg"], "1978", True, "walt")
+
+        def days():
+            app.photos._cache = None
+            app.photos.catalog()
+            return {r["id"]: r["date"] for r in _get(walt, f"{base}/api/items")[1]["items"] if r["id"] in keys.values()}
+        assert app.added.right_days() == 2
+        assert days() == {keys["DSC1.JPG"]: "2026-03-03 08:30:00+00", keys["Scan.jpg"]: guess,
+                          keys["Said.jpg"]: "1978", keys["Other.jpg"]: "2001-01-01 10:00:00+00"}
+        with app.faces.connect() as db:
+            was = dict(db.execute("SELECT key, value FROM meta WHERE key LIKE 'day_was:%'").fetchall())
+        assert was == {f"day_was:{keys[n]}": guess for n in ("DSC1.JPG", "Said.jpg")}
+        assert app.added.right_days() == 0
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 @needs_ffmpeg
