@@ -85,8 +85,9 @@ class NewFaces:
         self._run = self._said = None
         self._n = 0
         self._nap = time.sleep
-        # The faces-database paths of a tape video and its stills (the site says: App.scene_files).
-        self.scene_files = lambda sid: []
+        # The faces-database paths of a tape video and its stills: App.scene_files. Nobody is
+        # named without it, where a video is kept from someone.
+        self.scene_files = None
         self._kept: tuple = (None, 0.0, {})  # what `_not_to_help` answered
         self._held: set[str] = set()  # whose iCloud copies can't be told from what they added
         self._tell: set[int] = set()
@@ -238,7 +239,11 @@ class NewFaces:
         path = Path(item["path"])
         if any(path.is_relative_to(root) and not Path(root).is_dir() for root in self.photos.roots):
             raise Trouble("the storage can't be reached")
-        self._start()  # (before the try is counted)
+        self._start()  # (this and the next before the try is counted)
+        try:
+            leave = self._not_to_help(item["owner"])
+        except OSError as exc:
+            raise Trouble(str(exc)) from exc
         with self.faces.connect(write=True) as db:
             # (Counted first, so a picture that ends the program is not tried for ever.)
             db.execute("""INSERT INTO face_look (media_id, owner, tries, at) VALUES (?, ?, 1, ?)
@@ -246,7 +251,7 @@ class NewFaces:
                        (item["id"], item["owner"], time.time()))
         try:
             said = self._ask({"path": item["path"], "kind": item["kind"], "owner": item["owner"],
-                              "leave": self._not_to_help(item["owner"])})
+                              "leave": leave})
             error = said.get("error")
         except (OSError, ValueError) as exc:
             self._stop()

@@ -814,7 +814,6 @@ def main(argv: list[str] | None = None) -> int:
             from .newfaces import NewFaces
             new_faces = added.new_faces = NewFaces(faces, store, photos, args.face_models,
                                                    args.faces_python, icloud=icloud)
-            threading.Thread(target=new_faces.keep_looking, daemon=True).start()
         recipes = None
         if args.recipes_root:
             from .recipes import Recipes
@@ -845,13 +844,15 @@ def main(argv: list[str] | None = None) -> int:
                 p.error("--looks needs --photo-vectors")
             from .looks import Looks
             looks = Looks(args.looks, args.photo_vectors, args.looks_python)
-        serve(App(library, store, secure_cookies=args.secure_cookies, aliases=aliases,
+        app = App(library, store, secure_cookies=args.secure_cookies, aliases=aliases,
                   public_url=args.public_url, places=Places(args.places),
                   faces=faces, faces_root=args.faces_root, questions=args.questions,
                   media=media, media_logins=logins, photos=photos, items=items,
                   recipes=recipes, titles=titles, tiles=tiles, uploads=uploads,
-                  added=added, meaning=meaning, looks=looks, icloud=icloud),
-              args.host, args.port)
+                  added=added, meaning=meaning, looks=looks, icloud=icloud)
+        if new_faces is not None:  # (the App told it which faces are on which video: not before that)
+            threading.Thread(target=new_faces.keep_looking, daemon=True).start()
+        serve(app, args.host, args.port)
         return 0
     if args.command == "user" and args.no_password:
         try:

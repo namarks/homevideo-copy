@@ -274,6 +274,43 @@ def test_what_is_kept_back_helps_nobody(looking, tmp_path):
     assert [f["name"] for f in _faces(app, last)] == [None]
 
 
+def test_it_begins_once_it_can_know_what_is_kept_back(looking, tmp_path, monkeypatch):
+    """Not before the site has told it which faces are on which video; and where the
+    videos can't be read, nobody is named and no photo's try is used up."""
+    from homevideo.site import __main__ as command
+    app, base, root, make = looking
+    began = []
+
+    def keep_looking(self):
+        began.append(self.scene_files)
+
+    def thread(target, daemon):
+        return SimpleNamespace(start=lambda: target() if target.__name__ == "keep_looking" else None)
+    monkeypatch.setattr(NewFaces, "keep_looking", keep_looking)
+    monkeypatch.setattr(command, "serve", lambda app, host, port: None)
+    monkeypatch.setattr(command, "threading", SimpleNamespace(Thread=thread))
+    for name in ("videos", "new"):
+        (tmp_path / name).mkdir()
+    assert command.main(["serve", str(tmp_path / "videos"), "--db", str(tmp_path / "site2.db"), "--faces",
+                         str(tmp_path / "faces2.db"), "--family-root", str(tmp_path / "new"),
+                         "--face-models", str(tmp_path), "--map-tiles", "off"]) == 0
+    assert began and began[0] is not None
+
+    app.store.set_user("vera", "Vera", "testpassword")
+    app.store.update_user("vera", is_admin=True)
+    app.store.set_visibility_of(["scene:13:1"], "private", [], "vera")
+    key = _add(_login(base, "walt"), base, "g.jpg", _jpeg("green"))[1]["key"]
+    one = make()
+    scenes, app.library.scenes = app.library.scenes, {}
+    monkeypatch.setattr(app.library, "refresh", lambda: False)
+    with pytest.raises(Trouble, match="videos"):
+        one.look_at_all(linger=0)
+    assert _faces(app, key) == [] and _look(app, key) is None
+    app.library.scenes = scenes
+    one.look_at_all(linger=0)
+    assert len(_faces(app, key)) == 1
+
+
 def test_deleted_for_good_takes_the_faces_along(looking, tmp_path):
     app, base, _, make = looking
     _known(app.faces, tmp_path, "Josephine Calloway", *RED)

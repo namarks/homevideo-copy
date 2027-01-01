@@ -38,6 +38,8 @@ class Faces:
         """The faces-database paths of a video and its stills."""
         scene = self.library.get(sid)
         if scene is None:
+            if not self.library.scenes:  # (not one that is gone: none can be read now)
+                raise OSError("the videos can't be read")
             return []
         return self.still_paths(scene) + ([str(scene["_video"])] if scene.get("_video") else [])
 
