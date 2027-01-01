@@ -33,6 +33,7 @@ type beginning struct {
 	// The app sends by itself: this only copies, and hands over what it has (see `handOver`).
 	Collect bool   `json:"collect"`
 	Free    uint64 `json:"free"` // bytes to leave free here, if not as usual
+	Log     string `json:"log"`  // a file for what goes wrong, where an app can't catch it itself
 	session
 }
 
@@ -74,6 +75,16 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	}
 	if err := os.MkdirAll(b.Photos, 0o755); err != nil {
 		return err
+	}
+	if b.Log != "" {
+		if info, err := os.Stat(b.Log); err == nil && info.Size() > 1<<20 {
+			os.Remove(b.Log)
+		}
+		if f, err := os.OpenFile(b.Log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			defer f.Close()
+			log.SetOutput(f)
+			defer log.SetOutput(os.Stderr)
+		}
 	}
 	alone, err := os.OpenFile(filepath.Join(b.Dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

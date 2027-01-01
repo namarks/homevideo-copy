@@ -379,6 +379,7 @@ func (c *collector) cam_() side { return c.cam }
 
 func TestNothingElseGetsThePassword(t *testing.T) {
 	s := start(t)
+	s.asked = true // (the whole network is looked through as well)
 	s.change(func(x *settings) { x.Fingerprint = "SHA256:another" })
 	if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNotFound) {
 		t.Errorf("got %v", err)

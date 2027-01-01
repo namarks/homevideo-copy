@@ -135,10 +135,16 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		defer stop()
 		nets := p.nets()
 		if len(nets) == 0 {
+			if runtime.GOOS == "ios" {
+				return nil, errors.New("This iPhone isn't on a Wi-Fi network, and nothing is connected to its hotspot.")
+			}
 			return nil, errors.New("This Mac isn't on a Wi-Fi network.")
 		}
 		all, blocked := look(ctx, nets, p.port)
 		if len(all) == 0 && blocked {
+			if runtime.GOOS == "ios" {
+				return nil, errors.New("This iPhone doesn't let the app look at your network yet. Allow it when it asks, or in Settings > Privacy & Security > Local Network, then try again.")
+			}
 			return nil, errors.New("macOS doesn't let this app look at your network. Allow it in System Settings > Privacy & Security > Local Network, then try again.")
 		}
 		out := []map[string]string{}

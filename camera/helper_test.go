@@ -183,7 +183,7 @@ func TestHelperOnlyCopies(t *testing.T) {
 	s := start(t)
 	s.cam.add(shot(0, made("DSC00001.JPG", 2000)), shot(1, made("DSC00002.JPG", 3000), made("DSC00002.ARW", 9000)), shot(2, made("DSC00003.JPG", 4000)))
 	a := startHelper(t, s, map[string]any{"dir": filepath.Join(t.TempDir(), "login"), "photos": filepath.Join(t.TempDir(), "photos"),
-		"password": "", "collect": true, "free": 1 << 20})
+		"password": "", "collect": true, "free": 1 << 20, "log": filepath.Join(t.TempDir(), "log.txt")})
 	one := a.ask(1, map[string]any{"do": "find"})["found"].([]any)[0].(map[string]any)
 	a.ask(2, map[string]any{"do": "camera", "addr": one["addr"], "fingerprint": one["fingerprint"], "user": "cam", "password": s.cam.password})
 	count := func(state string, n int) {
