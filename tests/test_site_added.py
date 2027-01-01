@@ -16,6 +16,7 @@ from test_site import lib  # noqa: F401  (fixture)
 from test_site_visibility import _get, _login, site  # noqa: F401  (fixture)
 
 from homevideo.site import added as added_mod
+from homevideo.site import photos as photos_mod
 from homevideo.site.added import Added, file_name, jpeg_size, kind_of
 from homevideo.site.understanding import beside, connect, coverage
 
@@ -655,11 +656,13 @@ def test_it_is_said_whether_a_file_knows_when_it_is_from(adding, monkeypatch):
 
 
 @needs_ffmpeg
-def test_a_video_that_just_came_is_made_ready_to_play(adding, tmp_path):
+def test_a_video_that_just_came_is_made_ready_to_play(adding, tmp_path, monkeypatch):
     """Whoever it is shared with can play it at once, not only after the night's job. One
-    that this server fetched itself (a whole library at a time) waits for that."""
+    that this server fetched itself (a whole library at a time) waits for that, and so does
+    any while this computer's disk is short of room."""
     app, base, _ = adding
     del app.photos.make_ready
+    monkeypatch.setattr(photos_mod, "SCREEN_FREE", 0)
     walt, movie = _login(base, "walt"), _movie(tmp_path)
     code, out = _add(walt, base, "IMG_9.mov", movie, level="family")
     assert code == 200
@@ -677,3 +680,7 @@ def test_a_video_that_just_came_is_made_ready_to_play(adding, tmp_path):
         return {"size": len(data), "head": hashlib.sha256(data).hexdigest(),
                 "pieces": [[len(data), hashlib.sha256(data).hexdigest()]]}
     assert "key" in app.added.bring("walt", "IMG_10.mov", len(movie) + 1, None, fetch) and asked == []
+    monkeypatch.setattr(photos_mod, "SCREEN_FREE", 1 << 60)
+    assert _add(walt, base, "IMG_11.mov", movie + b"3")[0] == 200 and asked == []
+    monkeypatch.setattr(photos_mod, "SCREEN_FREE", 0)
+    assert _add(walt, base, "IMG_12.mov", movie + b"4")[0] == 200 and len(asked) == 1
