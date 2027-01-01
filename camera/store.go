@@ -25,6 +25,7 @@ type settings struct {
 	Fingerprint string   `json:"camera"`       // the camera itself
 	Model       string   `json:"camera_model"` // what it said it is
 	Known       []string `json:"known"`        // addresses it had, the last one first
+	Nets        []string `json:"nets"`         // networks it was found on
 	ID          string   `json:"id"`           // this computer, as the camera knows it
 	Raw         bool     `json:"raw"`
 	Video       bool     `json:"video"`
@@ -86,6 +87,12 @@ func openStore(dir, photos string) (*store, error) {
 			return nil, err
 		}
 	}
+	for k, r := range s.records {
+		if r.Place != "" && !filepath.IsAbs(r.Place) {
+			r.Place = filepath.Join(s.photos, r.Place)
+			s.records[k] = r
+		}
+	}
 	// (Stopped between writing a file down and giving it its name: it is copied again.)
 	for k, r := range s.records {
 		if _, err := os.Lstat(r.Place); r.State == here && errors.Is(err, os.ErrNotExist) {
@@ -119,11 +126,25 @@ func (s *store) write(name string, what any) error {
 	return os.Rename(part, filepath.Join(s.dir, name))
 }
 
+// writeFiles: the records, with each place as it is inside the photos' folder (an iPhone moves that
+// one with every new version of the app).
+func (s *store) writeFiles() error {
+	out := make(map[string]record, len(s.records))
+	for k, r := range s.records {
+		if in, err := filepath.Rel(s.photos, r.Place); r.Place != "" && err == nil && filepath.IsLocal(in) {
+			r.Place = in
+		}
+		out[k] = r
+	}
+	return s.write("files.json", out)
+}
+
 func (s *store) settings() settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.set
 	c.Known = append([]string(nil), c.Known...)
+	c.Nets = append([]string(nil), c.Nets...)
 	return c
 }
 
@@ -146,7 +167,7 @@ func (s *store) put(key string, r record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records[key] = r
-	return s.write("files.json", s.records)
+	return s.writeFiles()
 }
 
 type keyed struct {
@@ -187,7 +208,7 @@ func (s *store) again(ago time.Duration) error {
 	if !any {
 		return nil
 	}
-	return s.write("files.json", s.records)
+	return s.writeFiles()
 }
 
 // newPlace: a free name for a file that has arrived, under the day it was taken.
@@ -230,5 +251,5 @@ func (s *store) lose(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.records, key)
-	return s.write("files.json", s.records)
+	return s.writeFiles()
 }

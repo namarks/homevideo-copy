@@ -166,6 +166,7 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		}
 		err = p.change(func(s *settings) {
 			s.User, s.Fingerprint, s.Known, s.Model, s.Refused, s.Trust = user, print, []string{addr}, "", false, false
+			s.Nets = foundOn(s.Nets, p.nets(), addr)
 		})
 		poke(p.camWake)
 		return nil, err
@@ -183,7 +184,7 @@ func (p *page) do(ctx context.Context, ask map[string]any) (any, error) {
 		return nil, err
 	case "now":
 		p.mu.Lock()
-		p.swept = time.Time{}
+		p.asked = true
 		p.mu.Unlock()
 		poke(p.camWake)
 		poke(p.webWake)

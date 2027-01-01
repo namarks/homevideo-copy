@@ -178,6 +178,69 @@ func TestHelperForAnApp(t *testing.T) {
 	a.end()
 }
 
+// An app that sends by itself: the helper copies, and hands over what it has.
+func TestHelperOnlyCopies(t *testing.T) {
+	s := start(t)
+	s.cam.add(shot(0, made("DSC00001.JPG", 2000)), shot(1, made("DSC00002.JPG", 3000), made("DSC00002.ARW", 9000)), shot(2, made("DSC00003.JPG", 4000)))
+	a := startHelper(t, s, map[string]any{"dir": filepath.Join(t.TempDir(), "login"), "photos": filepath.Join(t.TempDir(), "photos"),
+		"password": "", "collect": true, "free": 1 << 20})
+	one := a.ask(1, map[string]any{"do": "find"})["found"].([]any)[0].(map[string]any)
+	a.ask(2, map[string]any{"do": "camera", "addr": one["addr"], "fingerprint": one["fingerprint"], "user": "cam", "password": s.cam.password})
+	count := func(state string, n int) {
+		t.Helper()
+		a.until(fmt.Sprint(n, state), func(m map[string]any) bool {
+			st, _ := m["state"].(map[string]any)
+			counts, _ := st["counts"].(map[string]any)
+			got, _ := counts[state].(float64)
+			return m["state"] != nil && int(got) == n
+		})
+	}
+	count(here, 4)
+	files := a.ask(3, map[string]any{"do": "waiting"})["files"].([]any)
+	if len(files) != 4 {
+		t.Fatal(files)
+	}
+	for i, f := range files {
+		f := f.(map[string]any)
+		info, err := os.Stat(f["place"].(string))
+		if err != nil || float64(info.Size()) != f["size"] || f["taken"].(float64) < 1e9 || f["aside"] != (f["name"] == "DSC00002.ARW") {
+			t.Fatal(f, err)
+		}
+		say := map[string]any{"do": "sent", "key": f["key"]}
+		if i == 3 {
+			say = map[string]any{"do": "refused", "key": f["key"], "why": "too odd"}
+		}
+		if got := a.ask(10+i, say); got["error"] != nil {
+			t.Fatal(got)
+		}
+		if _, err := os.Stat(f["place"].(string)); (err == nil) != (i == 3) {
+			t.Error("the copy of", f["name"], "after", say["do"], err)
+		}
+	}
+	if left := a.ask(4, map[string]any{"do": "waiting"})["files"].([]any); len(left) != 0 {
+		t.Error("still waiting:", left)
+	}
+	if got := a.ask(5, map[string]any{"do": "sent", "key": "made up"}); got["error"] == nil {
+		t.Error("a file that isn't there was sent")
+	}
+	// Refused ones can be offered again; one whose copy is gone is copied again.
+	a.ask(6, map[string]any{"do": "again"})
+	back := a.ask(7, map[string]any{"do": "waiting"})["files"].([]any)
+	if len(back) != 1 {
+		t.Fatal(back)
+	}
+	gone := back[0].(map[string]any)
+	os.Remove(gone["place"].(string))
+	a.ask(8, map[string]any{"do": "lost", "key": gone["key"]})
+	count(here, 0)
+	a.say(map[string]any{"do": "now"})
+	count(here, 1)
+	a.end()
+	if len(s.site.kept) != 0 {
+		t.Error("it sent something by itself")
+	}
+}
+
 func TestHelperSendsNowhereElse(t *testing.T) {
 	dir := t.TempDir()
 	for _, site := range []string{"http://media.example.com", "", "ftp://x"} {

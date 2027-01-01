@@ -398,9 +398,21 @@ func TestFoundOnTheNetwork(t *testing.T) {
 		}
 		s.change(func(x *settings) { x.Known = nil })
 		s.cam.add(shot(1, made("DSC00001.JPG", 100)))
+		// Where it never was, the network is only looked through when somebody asks.
+		if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNewNet) {
+			t.Errorf("a new network: %v", err)
+		}
+		s.asked = true
 		if n := s.visit(t); n != 1 || s.settings().Known[0] != addr {
 			t.Error("a camera with a new address isn't found")
 		}
+		// From then on by itself, but not each time.
+		s.change(func(x *settings) { x.Known = nil })
+		if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNotFound) {
+			t.Errorf("looked through again at once: %v", err)
+		}
+		s.swept = time.Time{}
+		s.visit(t)
 		s.cam.tries = 0
 	} else if len(all) != 0 { // (127.0.0.1: never looked for at this computer's own address)
 		t.Errorf("found %v", all)
@@ -615,6 +627,14 @@ func TestStoppedAtAnyMoment(t *testing.T) {
 	again, err := openStore(s.store.dir, s.photos)
 	if err != nil || len(again.all(here)) != 1 || again.settings().Fingerprint != s.cam.print {
 		t.Errorf("not remembered: %v", err)
+	}
+	// (An iPhone gives the app's folder another name with every new version.)
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(s.photos, moved); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := openStore(s.store.dir, moved); err != nil || len(again.all(here)) != 1 || !strings.HasPrefix(again.all(here)[0].Place, moved) {
+		t.Errorf("lost when its folder moves: %v", err)
 	}
 	os.WriteFile(filepath.Join(s.store.dir, "files.json"), []byte("{"), 0o600)
 	if _, err := openStore(s.store.dir, s.photos); err == nil {

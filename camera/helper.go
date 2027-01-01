@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -28,6 +30,9 @@ type beginning struct {
 	Dir      string `json:"dir"`    // for the settings and records of this login
 	Photos   string `json:"photos"` // where files wait
 	Password string `json:"password"`
+	// The app sends by itself: this only copies, and hands over what it has (see `handOver`).
+	Collect bool   `json:"collect"`
+	Free    uint64 `json:"free"` // bytes to leave free here, if not as usual
 	session
 }
 
@@ -84,8 +89,13 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	}
 	c := newCollector(s, &secrets{given: true, kept: map[string]string{}})
 	c.secret.set("camera", b.Password)
-	if err := b.session.give(c); err != nil {
-		return err
+	if b.Free > 0 {
+		c.keepFree = b.Free
+	}
+	if !b.Collect {
+		if err := b.session.give(c); err != nil {
+			return err
+		}
 	}
 	if ready == nil {
 		ready = func(*collector) {}
@@ -105,7 +115,11 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	var work sync.WaitGroup
-	for _, loop := range []func(context.Context){c.cameraLoop, c.siteLoop, func(ctx context.Context) { c.report(ctx, say) }} {
+	loops := []func(context.Context){c.cameraLoop, func(ctx context.Context) { c.report(ctx, say) }}
+	if !b.Collect {
+		loops = append(loops, c.siteLoop)
+	}
+	for _, loop := range loops {
 		work.Add(1)
 		go func() { defer work.Done(); loop(ctx) }()
 	}
@@ -122,18 +136,25 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 		answer := func() {
 			var got any
 			var err error
-			if ask["do"] == "session" {
+			switch ask["do"] {
+			case "waiting", "sent", "refused", "lost":
+				if !b.Collect {
+					err = errors.New("the sending isn't done by the app")
+				} else {
+					got, err = c.handOver(ask)
+				}
+			case "session":
 				var s session
 				if err = json.Unmarshal(line, &s); err == nil {
 					err = s.give(c)
 				}
 				ready(c)
-			} else {
+			default:
 				got, err = p.do(ctx, ask)
 			}
 			answer := map[string]any{"n": ask["n"]}
 			if more, ok := got.(map[string]any); ok {
-				answer["found"] = more["found"]
+				maps.Copy(answer, more)
 			}
 			if err != nil {
 				answer["error"] = err.Error()
@@ -158,6 +179,39 @@ func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
 	case <-time.After(3 * time.Second):
 	}
 	return nil
+}
+
+// handOver is for an app that sends by itself. "waiting": the files to send, what was taken last
+// first. "sent": the server has read it back whole, and the copy here may go. "refused": the server
+// can't keep it, so it stays. "lost": its copy here is gone, so it is copied again.
+func (c *collector) handOver(ask map[string]any) (any, error) {
+	if ask["do"] == "waiting" {
+		files := []map[string]any{}
+		for _, one := range c.all(here) {
+			files = append(files, map[string]any{"key": one.Key, "name": one.Name, "place": one.Place, "size": one.Size,
+				"taken": one.Taken.Unix(), "aside": one.Aside})
+		}
+		return map[string]any{"files": files}, nil
+	}
+	key, _ := ask["key"].(string)
+	all := c.all("")
+	i := slices.IndexFunc(all, func(k keyed) bool { return k.Key == key })
+	if i < 0 {
+		return nil, errors.New("no such file")
+	}
+	one := all[i]
+	switch {
+	case one.State != here: // (said twice)
+		return nil, nil
+	case ask["do"] == "sent":
+		return nil, c.isSent(one, "")
+	case ask["do"] == "refused":
+		why, _ := ask["why"].(string)
+		one.State, one.Why = refused, why
+		return nil, c.put(one.Key, one.record)
+	}
+	_, err := c.gone(one)
+	return nil, err
 }
 
 // report says how things stand, whenever that has changed.

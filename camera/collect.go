@@ -28,7 +28,6 @@ import (
 )
 
 const (
-	keepFree   = 5 << 30 // left free on this computer
 	knownMost  = 6
 	arriving   = ".arriving"
 	retryAfter = 24 * time.Hour // what the site couldn't keep is offered again (it may have learned to)
@@ -36,7 +35,7 @@ const (
 )
 
 var waits = struct{ look, sweep, soon, rest, busy, away, silence, bad time.Duration }{
-	look: 20 * time.Second, sweep: 2 * time.Minute, soon: 30 * time.Second,
+	look: 20 * time.Second, sweep: 10 * time.Minute, soon: 30 * time.Second,
 	rest: 5 * time.Minute, busy: time.Minute, away: 10 * time.Minute, silence: 30 * time.Second, bad: time.Hour}
 
 var photoExt = map[string]bool{".jpg": true, ".jpeg": true, ".hif": true, ".heif": true, ".heic": true}
@@ -81,6 +80,8 @@ type collector struct {
 	seen       time.Time
 	swept      time.Time
 	sweptOn    string
+	asked      bool   // somebody wants the whole network to be looked through
+	keepFree   uint64 // left free on this computer
 	camWake    chan struct{}
 	webWake    chan struct{}
 	placing    sync.Mutex // between a record and its file
@@ -90,7 +91,7 @@ type collector struct {
 }
 
 func newCollector(s *store, sec *secrets) *collector {
-	return &collector{store: s, secret: sec, port: sshPort, nets: networks, bad: map[string]time.Time{},
+	return &collector{store: s, secret: sec, port: sshPort, nets: networks, keepFree: 5 << 30, bad: map[string]time.Time{},
 		camWake: make(chan struct{}, 1), webWake: make(chan struct{}, 1)}
 }
 
@@ -144,6 +145,7 @@ func wait(ctx context.Context, wake chan struct{}, d time.Duration) bool {
 
 var (
 	errNotFound   = errors.New("not found")
+	errNewNet     = errors.New("a network where the camera wasn't found before")
 	errOnlyHere   = errors.New("photos would only go to the computer")
 	errFull       = errors.New("this computer is almost full")
 	errCantTell   = errors.New("the camera's save setting can't be read")
@@ -185,7 +187,7 @@ func (c *collector) cameraLoop(ctx context.Context) {
 // after says how a visit went, and when to come again. Every visit may keep the camera awake, so
 // one that has nothing new is visited less and less.
 func (c *collector) after(got int, err error, quietRounds int) (time.Duration, int) {
-	if err != nil && !errors.Is(err, errNotFound) {
+	if err != nil && !errors.Is(err, errNotFound) && !errors.Is(err, errNewNet) {
 		log.Printf("camera: %v", err)
 	}
 	switch {
@@ -197,6 +199,9 @@ func (c *collector) after(got int, err error, quietRounds int) (time.Duration, i
 		return min(waits.soon<<min(quietRounds, 5), waits.rest), quietRounds + 1
 	case errors.Is(err, errNotFound):
 		c.sayCam(side{Doing: "looking"})
+		return waits.look, 0
+	case errors.Is(err, errNewNet):
+		c.sayCam(side{Doing: "newnet"})
 		return waits.look, 0
 	case errors.Is(err, errRefused):
 		return 0, 0 // (`cameraLoop` says so, and waits for another password)
@@ -242,6 +247,7 @@ func (c *collector) reach(ctx context.Context, set settings) (dialer, func(), er
 		c.change(func(s *settings) {
 			s.Known = append([]string{addr}, slices.DeleteFunc(s.Known, func(k string) bool { return k == addr })...)
 			s.Known = s.Known[:min(len(s.Known), knownMost)]
+			s.Nets = foundOn(s.Nets, nets, addr)
 		})
 		c.mu.Lock()
 		c.seen = time.Now()
@@ -258,14 +264,20 @@ func (c *collector) reach(ctx context.Context, set settings) (dialer, func(), er
 			return d, done, err
 		}
 	}
-	// The whole network is asked when it is another one than before, and now and then.
+	// The whole network is asked only where the camera was found before, now and then, and when
+	// somebody wants it: at work or in a hotel nobody likes a computer that tries every door.
 	on := fmt.Sprint(nets)
+	before := slices.ContainsFunc(nets, func(p netip.Prefix) bool { return slices.Contains(set.Nets, p.Masked().String()) })
 	c.mu.Lock()
-	due := on != c.sweptOn || time.Since(c.swept) >= waits.sweep
+	asked := c.asked
+	due := asked || before && (on != c.sweptOn || time.Since(c.swept) >= waits.sweep)
 	if due {
-		c.swept, c.sweptOn = time.Now(), on
+		c.swept, c.sweptOn, c.asked = time.Now(), on, false
 	}
 	c.mu.Unlock()
+	if !before && !asked && len(nets) > 0 {
+		return nil, nil, errNewNet
+	}
 	if !due || len(nets) == 0 {
 		return nil, nil, errNotFound
 	}
@@ -279,6 +291,21 @@ func (c *collector) reach(ctx context.Context, set settings) (dialer, func(), er
 		return nil, nil, errNotAllowed
 	}
 	return nil, nil, errNotFound
+}
+
+// foundOn adds the network that addr is on to those where the camera was found.
+func foundOn(known []string, nets []netip.Prefix, addr string) []string {
+	host, _, _ := net.SplitHostPort(addr)
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return known
+	}
+	for _, p := range nets {
+		if name := p.Masked().String(); p.Contains(ip) && !slices.Contains(known, name) {
+			known = append([]string{name}, known...)
+		}
+	}
+	return known[:min(len(known), 20)]
 }
 
 // round is one visit: everything new on the card is here afterwards. How many files that were.
@@ -429,7 +456,7 @@ func (c *collector) fetch(ctx context.Context, cam *camera, f cardFile, aside bo
 		return err
 	}
 	at := min(uint64(info.Size()), f.Size) / partSize * partSize
-	if f.Size-at+keepFree > freeOn(c.photos) {
+	if f.Size-at+c.keepFree > freeOn(c.photos) {
 		return errFull
 	}
 	if err := out.Truncate(int64(at)); err != nil {
@@ -574,22 +601,31 @@ func (c *collector) sendAll(ctx context.Context) (wrong error) {
 			continue
 		}
 		failed = 0
-		r.State, r.Place = sent, ""
+		why := ""
 		if unseen {
-			r.Why = "kept there, but the site can't show it"
+			why = "kept there, but the site can't show it"
 		}
-		if err := c.put(one.Key, r); err != nil {
+		if err := c.isSent(one, why); err != nil {
 			return err
 		}
-		// Only now, with the site having read it back whole, does the copy here go.
-		c.placing.Lock()
-		if err := os.Remove(one.Place); err != nil {
-			log.Printf("%s stays here: %v", one.Name, err)
-		}
-		os.Remove(filepath.Dir(one.Place)) // (only when it is empty)
-		c.placing.Unlock()
 		done++
 	}
+}
+
+// isSent: the site has read it back whole. Only now does the copy here go.
+func (c *collector) isSent(one keyed, why string) error {
+	place := one.Place
+	one.State, one.Place, one.Why = sent, "", why
+	if err := c.put(one.Key, one.record); err != nil {
+		return err
+	}
+	c.placing.Lock()
+	defer c.placing.Unlock()
+	if err := os.Remove(place); err != nil {
+		log.Printf("%s stays here: %v", one.Name, err)
+	}
+	os.Remove(filepath.Dir(place)) // (only when it is empty)
+	return nil
 }
 
 // gone: a file that is written down as here, but isn't (somebody moved it): the card is asked again.
