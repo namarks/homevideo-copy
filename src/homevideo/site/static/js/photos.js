@@ -2,7 +2,7 @@
 // One of the page's files (browser modules, no build step): main.js loads them all.
 
 import { growInto, shrinkTo } from "./motion.js";
-import { APART_KINDS, coverAt, itemKind, keyOf, mineOf, norm, photoShown, playsOf, scenePeople } from "./search.js";
+import { APART_KINDS, coverAt, itemKind, keyOf, mineOf, norm, photoShown, playsOf, scenePeople, writtenDay } from "./search.js";
 import { $, enc, esc, state, typingIn } from "./core.js";
 import { api } from "./session.js";
 import { cropFace } from "./cast.js";
@@ -188,8 +188,7 @@ const photoDate = p => {
   if (!p.taken_at) return "";
   // (Said by the family: a year, a month or a day, and maybe only about right.)
   if (p.taken_at.length <= 10) return (p.approximate ? "about " : "") + fmtPartial(p.taken_at);
-  const d = new Date(p.taken_at);
-  return isNaN(d) ? p.taken_at.slice(0, 10) : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return writtenDay(p.taken_at, { year: "numeric", month: "short", day: "numeric" }) || p.taken_at.slice(0, 10);
 };
 
 async function openPhotos(person) {
@@ -952,12 +951,12 @@ function fmtBytes(n) {
   return n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
 }
 
-// "2026-12-05T12:30:20.250-08:00" as the clock read where it was taken.
+// "2026-12-05T12:30:20.250-08:00" (or a row's "2026-12-05 12:30:20+00") as the clock read where it was taken.
 function fmtTaken(iso) {
-  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d))?/.exec(iso || "");
+  const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?/.exec(iso || "");
   if (!m) return null;
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
-  const day = d.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const day = writtenDay(iso, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const off = /([+-]\d\d:\d\d)$/.exec(iso);
   return { day, time: off ? `${time} (UTC${off[1]})` : time };
@@ -965,7 +964,7 @@ function fmtTaken(iso) {
 
 function photoInfoHtml(info, p) {
   const out = [];
-  const taken = fmtTaken(info.taken) || fmtTaken(p.taken_at);
+  const taken = fmtTaken(info.taken) || (info.clip ? fmtTaken(p.taken_at) : null);
   out.push(whenHtml(info, p, taken ? `<p>${esc(taken.day)}</p><p class="muted">${esc(taken.time)}</p>` : ""));
   if (info.gps) {
     const { lat, lon } = info.gps;

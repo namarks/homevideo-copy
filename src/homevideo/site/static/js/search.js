@@ -515,6 +515,14 @@ const NEAR_UNDER = 12;  // fewer finds than this: what nearly fits is shown as w
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** The day of "2026-03-03 08:30:00+00" in words, as it is written: that is what the clock read
+ * where it was taken, whatever its "+00" says. (As a moment, it would be the day before or
+ * after on a computer in another part of the world.) "" when it isn't a day. */
+export function writtenDay(iso, how) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(iso || "");
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], 12).toLocaleDateString(undefined, how) : "";
+}
+
 /** A light row from /api/items as a grid item, with the fields scenes have. */
 export function itemRow(r) {
   const date = r.date ? String(r.date).slice(0, 10) : "";

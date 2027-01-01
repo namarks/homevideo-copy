@@ -38,6 +38,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from ..tools import find_tool
+
 CATS = ("Essential", "Duplicates", "Screenshots", "Documents & receipts", "Other")
 CLASSES = ("photo", "doc", "screen", "thing", "food", "pet")  # classifier outputs
 RAW_EXT = {".rw2", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".raf"}
@@ -134,7 +136,7 @@ def sharpness(im) -> float:
 
 def camera_tags(paths: list[str], exiftool: str | None = None) -> dict[str, dict]:
     """path -> {"make", "screenshot"} from exiftool (batches of 200)."""
-    tool = exiftool or shutil.which("exiftool")
+    tool = exiftool or find_tool("exiftool")
     out: dict[str, dict] = {}
     if not tool:
         return out

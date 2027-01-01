@@ -1161,14 +1161,15 @@ The photo viewer's "i" button (or the i key) opens an info panel from `GET
 /api/photo/<id>`: what the original file says (`homevideo.site.exif`, stdlib: EXIF and XMP
 in JPEG, HEIC/HEIF/AVIF, PNG and TIFF-based raws; date and time with its UTC offset,
 camera, lens, aperture, shutter, ISO, focal length, caption, keywords, pixel size), file
-name and size, and the faces with their boxes drawn on the picture. Read once per photo,
+name and size, and the faces with their boxes drawn on the picture. A video's file says when,
+with what and where too (`homevideo.site.videotags`: a phone's tags by ffprobe, a Sony camera's
+XML at the end of its MP4). Read once per photo,
 on first ask, and kept in memory. GPS and the nearest town on the `--places` list
 (within 40 km) go to admins only; other logins see confirmed names only, as elsewhere.
 Photos by town: `python -m homevideo.site photo-places --db site.db --faces faces.db
 --photos-root DIR --places FILE [--window 08:00-21:00] [--limit N]` reads the GPS point
 from each photo's own file once (newest first; it opens faces.db read-only and never
-writes to the share; a phone's video says where it was taken in its own tags,
-`com.apple.quicktime.location.ISO6709` or `location`, read by ffprobe: `video_gps`)
+writes to the share; a video says where it was taken itself: `video_gps`)
 and keeps it with the nearest listed town in site.db `photo_places`
 (a row with no point = read, none in the file). A file it cannot reach gets no row, so
 the next run tries again; run it after `faces add-photos` to pick up new photos.
@@ -1734,7 +1735,9 @@ DIR=LIBRARY [--root ...] --models DIR --record REC [--window 08:00-22:00]` adds
 every picture or video under the folders that `media` doesn't know yet (skips
 `@eaDir`, dot files, sidecars), the motion half of a Live Photo (`IMG_1.MOV` or
 `IMG_1_HEVC.MOV` beside `IMG_1.HEIC`) hidden, `taken_at` from exiftool (else the
-file time) in the import's form, "2019-05-06 12:30:45+00" = local wall-clock time, upright width/height. It finds faces with buffalo_l
+file time) in the import's form, "2019-05-06 12:30:45+00" = local wall-clock time (its "+00" means nothing:
+take the day as it is written, never as a moment; `homevideo.tools.find_tool` finds exiftool for a
+service with a short PATH too), upright width/height. It finds faces with buffalo_l
 (threshold 0.7; one frame 1 s into a visible video, `frame_ms` 1000) and names
 them like Immich's recognition did: at least `--min-faces` (3) of the 20 nearest
 faces of one person within cosine `--min-cos` (0.5), more than any other person.

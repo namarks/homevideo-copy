@@ -14,7 +14,8 @@ from test_site_visibility import _get, _login, site  # noqa: F401  (fixture)
 
 from homevideo.site import maptiles
 from homevideo.site.maptiles import Tiles
-from homevideo.site.photos import parse_iso6709, read_places, video_gps
+from homevideo.site.photos import read_places, video_gps
+from homevideo.site.videotags import parse_iso6709
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"tile"
 

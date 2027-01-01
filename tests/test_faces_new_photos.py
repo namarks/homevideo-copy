@@ -85,6 +85,7 @@ def test_iso_dates():
     assert new_photos._iso("2019:05:06 12:30:45") == "2019-05-06 12:30:45+00"
     assert new_photos._iso("2019:05:06 12:30:45.123-07:00") == "2019-05-06 12:30:45+00"
     assert new_photos._iso("0000:00:00 00:00:00") is None
+    assert new_photos._iso("1904:01:01 00:00:00Z") is new_photos._iso("1903:12:31 16:00:00-08:00") is None
     assert new_photos._iso("not a date") is None
 
 
