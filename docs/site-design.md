@@ -32,7 +32,7 @@ browser ── js/*.js ─> /api/*  ─┐
 | --- | --- | --- |
 | Tapes' scenes, stills, pipeline titles and dates | `OUT/<tape>/clips.json`, `keyframes/` | the pipeline only; the site never writes here |
 | Logins, sessions, edits (a history row per field), comments, answers, watch progress, Help label marks, visibility rules, documents | `site.db` (`site/store.py`) | the site |
-| People, faces, face history, tracks, family tree, person details | `faces.db` (`faces/store.py`, `faces/family.py`) | the site, and the face jobs (scan, add-photos) |
+| People, faces, face history, tracks, family tree, person details | `faces.db` (`faces/store.py`, `faces/family.py`) | the site (also the faces in what somebody added, and that they were looked for: `face_look`, `site/newfaces.py`), and the face jobs (scan, add-photos) |
 | Photo originals, documents, recipes | folders on the NAS, read only | importers |
 | Suggested titles for videos and photos (`serve --titles`) | `titles.json` beside `site.db` (`site/titles.py`) | written outside the site; a title typed on the site wins |
 | The list of movies and TV: names, descriptions, episodes, which file each plays (`serve --media-list`) | one SQLite file beside `site.db` (`site/medialist.py`); the videos in `Movies/` and `TV/` of `--movies-root` | the importer; `fill-media-list` once, `refresh-media-list` now and then; the site only reads it |
@@ -92,6 +92,7 @@ subject (the parts are plain classes that the real one inherits from):
 | `photos.py`, `items.py` | photos; documents, recipes, movies, albums |
 | `uploads.py` | movies and TV being sent to the library (`/api/uploads`) |
 | `added.py` | the family's own photos, videos and documents being added (`/api/add`) and deleted (`/api/deleted`) |
+| `newfaces.py` | the faces in what was added (`serve --face-models`): what waits, the program that looks (`faces/look.py`), what it finds written down |
 | `articles.py` | newspaper articles as documents to read (`import-articles`) |
 | `discs.py` | the discs that go into the library and titles people ask for (`/api/discs`) |
 | `status.py` | how the server is doing, for admins (`/api/admin/status`), and how much of the library has been read (`/api/admin/understanding`) |

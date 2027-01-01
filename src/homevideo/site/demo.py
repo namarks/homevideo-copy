@@ -409,7 +409,7 @@ def _words(store, app) -> None:
 def _record(root: Path, app) -> None:
     """What tools would have read out of some of it, brought into the one record (`gather`)."""
     from ..transcribe import key_of
-    from .understanding import Gather, beside, connect
+    from .understanding import Gather, beside, connect, faces_found
     text = root / "speech" / "text"
     text.mkdir(parents=True)
     for n, (sid, scene) in enumerate(sorted(app.library.scenes.items())[:6]):
@@ -427,6 +427,8 @@ def _record(root: Path, app) -> None:
         run.speech(db, root / "speech")
         run.tapes_told(db)
         run.sorting(db, sorts)
+        with app.faces.connect() as faces:
+            run.faces(db, faces_found(faces))
         run.text(db, app.items)
         run.finish(db)
 

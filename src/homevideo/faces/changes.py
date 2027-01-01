@@ -130,17 +130,16 @@ class ChangesMixin:
         return row["old_name"] if row else ""
 
     def _face_words(self, db, entry: dict) -> list[str]:
-        rows = db.execute(
-            """SELECT old_person_id, new_person_id, old_source, new_source, COUNT(*) AS n
-               FROM face_history WHERE batch = ?
-               GROUP BY old_person_id, new_person_id, old_source IS NULL, new_source = 'removed'
-               ORDER BY n DESC""", (entry["batch"],)).fetchall()
-        if not rows:
-            return []
+        # (Also those deleted for good since, which nobody can see.)
         entry["paths"] = [r[0] for r in db.execute(
             """SELECT DISTINCT m.path FROM face_history h JOIN face f ON f.id = h.face_id
                JOIN media m ON m.id = f.media_id WHERE h.batch = ? ORDER BY m.path""",
             (entry["batch"],))]
+        rows = db.execute(
+            """SELECT old_person_id, new_person_id, old_source, new_source, COUNT(*) AS n
+               FROM face_history WHERE batch = ? AND reason IS NOT 'gone'
+               GROUP BY old_person_id, new_person_id, old_source IS NULL, new_source = 'removed'
+               ORDER BY n DESC""", (entry["batch"],)).fetchall()
         said = []
         for r in rows:
             old, new = self._name(db, r["old_person_id"]), self._name(db, r["new_person_id"])

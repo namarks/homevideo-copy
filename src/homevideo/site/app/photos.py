@@ -69,13 +69,27 @@ class Photos:
         """Whether this login is told that this person is on the photo."""
         acc, key = self.access(), name_key(name)
         admin = acc is None or acc.admin
-        return any(f["name"] and name_key(f["name"]) == key and (admin or f["locked"]) for f in photo["faces"])
+        return any(f["name"] and name_key(f["name"]) == key and (admin or f["locked"])
+                   for f in self._told_faces(photo))
+
+    def _told_faces(self, photo: dict) -> list[dict]:
+        """The photo's faces without, of a photo that is somebody's own, those nobody has
+        confirmed: they are for its owner and the keeper. The owner may have told who
+        someone is on photos that they kept private, and then shared this one."""
+        acc = self.access()
+        owner = acc.owners.get(f"photo:{photo['id']}") if acc else None
+        if owner is None or acc.username in (owner, acc.keeper):
+            return photo["faces"]
+        return [f for f in photo["faces"] if f["locked"]]
 
     def photo_seen(self, photo: dict) -> dict:
-        """The photo without the faces of people this login may not see."""
-        if not self.hidden_people() or not photo["faces"]:
+        """The photo without the faces this login isn't told of (`_told_faces`) and those of
+        people it may not see."""
+        if not photo["faces"]:
             return photo
-        faces = self.seen_faces(photo["faces"])
+        faces = self._told_faces(photo)
+        if self.hidden_people():
+            faces = self.seen_faces(faces)
         return photo if len(faces) == len(photo["faces"]) else {**photo, "faces": faces}
 
     def photo_when(self, photo: dict) -> dict:

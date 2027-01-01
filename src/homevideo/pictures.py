@@ -19,6 +19,7 @@ from pathlib import Path
 _HEIF: bool | None = None
 
 HEIF_SUFFIXES = {".heic", ".heif", ".hif"}
+RAW_SUFFIXES = {".arw", ".cr2", ".cr3", ".dng", ".nef", ".orf", ".raf", ".rw2"}
 
 
 def register_heif() -> bool:

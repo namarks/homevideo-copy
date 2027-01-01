@@ -22,6 +22,8 @@ threaded web server never shares or leaks one.
   merge, rename or tap can be undone.
 - ``rejection``: "not this person" answers, so the engine never suggests that
   person for that face again.
+- ``face_look``: the photos and videos that are somebody's own (added on the site),
+  and whether faces were looked for in them yet (``homevideo.site.newfaces``).
 - ``person_info``, ``family``, ``family_member``, ``edit_history``: details on
   a person and the family tree (see ``family.py``).
 """
@@ -171,6 +173,17 @@ CREATE TABLE IF NOT EXISTS media_version (
     PRIMARY KEY (media_id, kind)
 );
 CREATE INDEX IF NOT EXISTS media_version_path ON media_version(path);
+-- Photos and videos somebody added on the site (homevideo.site.newfaces): whose each is,
+-- and whether faces were looked for in it. Faces on these help to name faces on the same
+-- person's photos only: see ``nobodys``.
+CREATE TABLE IF NOT EXISTS face_look (
+    media_id INTEGER PRIMARY KEY REFERENCES media(id),
+    owner TEXT NOT NULL,                     -- a login
+    tries INTEGER NOT NULL DEFAULT 0,
+    at REAL NOT NULL,                        -- the last try
+    done INTEGER NOT NULL DEFAULT 0,         -- 1: looked at, or to be left alone
+    error TEXT
+);
 """
 
 # A counter in meta that SQLite itself bumps on every change that matters to a
@@ -223,6 +236,15 @@ def unpack(blob: bytes | None) -> list[float] | None:
     values = array.array("f")
     values.frombytes(blob)
     return values.tolist()
+
+
+def nobodys(db, media: str = "f.media_id") -> str:
+    """SQL, to go after a WHERE: only what is on a photo or video that is nobody's own.
+    What somebody added on the site is theirs, private unless they share it, so its faces
+    never say who is on anyone else's pictures."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'face_look'").fetchone() is None:
+        return ""  # (a database opened read only that no site has used yet)
+    return f" AND {media} NOT IN (SELECT media_id FROM face_look)"
 
 
 def name_key(name: str | None) -> str:
@@ -655,6 +677,27 @@ class FaceStore(FamilyMixin, LabelsMixin, ChangesMixin):
                        (batch, face_id, person, source, int(lock), user,
                         "drawn box" if drawn else "added", time.time()))
         return face_id, batch
+
+    @staticmethod
+    def forget_faces(db, media_id: int) -> None:
+        """The faces on a photo or video that is deleted for good, and what was noted about
+        them. Each leaves an empty row, so that its number never means another face (a page
+        still open, a picture chosen for someone), and so do the changes made to it: who may be
+        told of a change goes by the pictures it was on (``changes``)."""
+        mine = "(SELECT id FROM face WHERE media_id = ?)"
+        db.execute(f"""UPDATE face_history SET old_person_id = NULL, new_person_id = NULL, reason = 'gone',
+                       undone_at = COALESCE(undone_at, ?) WHERE face_id IN {mine}""", (time.time(), media_id))
+        for table in ("rejection", "rejection_history", "person_portrait"):
+            db.execute(f"DELETE FROM {table} WHERE face_id IN {mine}", (media_id,))
+        db.execute(f"UPDATE person SET cover_face_id = NULL WHERE cover_face_id IN {mine}", (media_id,))
+        db.execute("""UPDATE face SET deleted_at = ?, embedding = NULL, person_id = NULL, score = NULL,
+                      x1 = 0, y1 = 0, x2 = 0, y2 = 0, frame_ms = NULL, source = 'removed', locked = 0,
+                      assigned_by = NULL, assigned_at = NULL, track_id = NULL WHERE media_id = ?""",
+                   (time.time(), media_id))
+        db.execute("DELETE FROM track_point WHERE track_id IN (SELECT id FROM track WHERE media_id = ?)",
+                   (media_id,))
+        db.execute("DELETE FROM track WHERE media_id = ?", (media_id,))
+        db.execute("DELETE FROM face_look WHERE media_id = ?", (media_id,))
 
     def set_embedding(self, face_id: int, vector, model: str) -> None:
         with self.connect() as db:

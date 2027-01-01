@@ -28,7 +28,9 @@ class ServerStatus:
     def server_status(self) -> dict:
         """GET /api/admin/status: ``disks`` (``status.disks``) and ``away``, what is kept
         where nothing answered; ``backup`` (None: not set up; {"away": true}: can't be
-        read now); ``jobs``; ``busy``: titles being converted, copies and uploads waiting."""
+        read now); ``jobs``; ``busy``: titles being converted, copies and uploads waiting, and
+        the added photos this login may see whose faces were not looked for yet (``faces``:
+        {"waiting", "failed", "trouble"}; None: that is off)."""
         here = Path(self.store.path).resolve().parent
         notes = read_notes(here / NOTES)
         kept, streams = self._kept(), self.media and self.media.streams
@@ -46,6 +48,11 @@ class ServerStatus:
         if self.media and self.media.downloads:
             ask["copies"] = self._copies
         said = {k: None if v is NO_ANSWER else v for k, v in self._asking(ask).items()}
+        faces, new_faces = None, self.added and self.added.new_faces
+        if new_faces:
+            sees = self.photo_test()
+            left = [given_up for mid, given_up in new_faces.waiting().items() if sees(mid)]
+            faces = {"waiting": left.count(False), "failed": left.count(True), "trouble": new_faces.trouble}
         found = [(what, said[f"disk {folder}"]) for what, folder in kept]
         stages, importer = said.get("uploads") or ([], None)
         copying, waiting = said.get("copies") or ([], 0)
@@ -59,7 +66,7 @@ class ServerStatus:
             "busy": {"streams": self._titles(said.get("streams") or []),
                      "copies": self._titles(copying), "copies_waiting": waiting,
                      "uploads": {s: stages.count(s) for s in ("sending", "ready", "working", "stopped")},
-                     "importer": importer},
+                     "importer": importer, "faces": faces},
         }
 
     def understood(self) -> dict:

@@ -532,6 +532,19 @@ class ICloud:
         finally:
             db.close()
 
+    def photos_brought(self, username: str) -> list[int]:
+        """The media ids of the photos and videos that came here this way for this person."""
+        path = self._folder(username) / "seen.db"
+        if not path.exists():
+            return []
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)) as db:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'seen'").fetchone():
+                    return []  # (the site stopped as it made it)
+                return [int(item[6:]) for item, in db.execute("SELECT item FROM seen WHERE item LIKE 'photo:%'")]
+        except sqlite3.Error as exc:
+            raise OSError(f"what came from an iCloud can't be read: {exc}") from exc
+
     def copy(self, username: str) -> None:
         """One turn of one person's copy. Everything it learns is noted as it goes."""
         with self._working, self._person(username):

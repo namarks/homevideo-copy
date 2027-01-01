@@ -166,6 +166,8 @@ def test_photos_arrive_once_and_are_theirs_alone(cloud, tmp_path, monkeypatch):
     me = _get(walt, f"{base}/api/icloud")[1]
     assert (me["state"], me["whole"], me["kept"], me["aside"], me["missing"]) == ("on", True, 5, 2, 1)
     assert app.icloud.due() is None  # (until tomorrow)
+    assert sorted(app.icloud.photos_brought("walt")) == sorted(int(k[6:]) for k in here)
+    assert app.icloud.photos_brought("flora") == []
     # Again: only what is missing is asked for.
     (tmp_path / "heard").unlink()
     app.icloud.copy("walt")

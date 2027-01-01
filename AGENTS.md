@@ -355,13 +355,28 @@ was added gets its copy for playing at once (`Photos.make_ready`), not at night,
 unless this computer's own disk is short of room (`SCREEN_FREE`).
 Until there is a second copy of DIR (`--family-backed-up` says there is), the page tells
 people to keep their own. The file input has no `accept`: with one, an iPhone sends a
-converted copy instead of the photo itself. Faces are not looked for in added photos yet.
+converted copy instead of the photo itself.
 Its owner can delete it ("Delete" beside "Change who sees it"; `POST /api/deleted`): a row in
 site.db `deleted`, which `Access` checks before any rule or owner, so nobody sees it, an admin
 neither. The file stays put for 30 days (`DELETED_DAYS`), and "Recently deleted" (`view=deleted`,
 only for whoever deleted it) puts it back as it was or deletes it for good (`Added.erase`: the
-file, the pictures made of it, what was written about it; its number and its
+file, the pictures made of it, its faces, what was written about it; its number and its
 name in the folder are never used again, so nothing new inherits an old link or picture). Only files under DIR can be deleted, whatever a row says.
+
+Faces in what was added (`site/newfaces.py`, `serve --face-models DIR [--faces-python PYTHON]`; off
+without it; DIR is what `faces add-photos --models` takes): within a minute or so of its arrival a
+photo is looked at by a program of its own (`faces/look.py`; the site still needs neither numpy nor
+onnxruntime), one at a time, at a low priority, which ends a minute after the last one. It names a
+face the way `add-photos` does: a guess (`engine`, unlocked), which shares nothing. On a photo that is
+somebody's own, faces nobody has confirmed are sent only to its owner (when that is an admin) and the
+keeper, whoever else it is shared with (`App.photo_seen`). The site writes, photo and note together (faces.db `face_look`),
+so it goes on after a restart and looks at nothing twice; what was added before it was switched on is
+looked at too. One that can't be looked at is tried three times; Manage, Server says what waits and
+why. A RAW beside its JPEG is left out, and so is what the site copies from someone's iCloud.
+What somebody added is theirs, so the faces on it help to name faces on that person's own photos and
+on nobody else's: `add-photos`, `group` and `cluster` leave them out (`store.nobodys`), and so must
+any new tool that learns from faces or counts them for a page. Nor does anything help that the
+owner or the keeper may not see, or that was deleted (`NewFaces._not_to_help`).
 
 A camera's RAW files (`added.RAW_EXT`) are taken from a program that sends them, not offered on
 the page: a photo like any other where this computer can open them. With `aside: true` in `POST
@@ -1431,7 +1446,7 @@ finds photos too, so the page says "look like it" and keeps them apart from what
 
 What every tool found, in one record (`homevideo.site.understanding`): `python -m homevideo.site
 gather --config site.json [--speech DIR] [--looking DIR]` brings the transcripts, the tapes'
-descriptions and dates, the photo sorting, the documents' typed text (and what a model said about
+descriptions and dates, the photo sorting, in which photos faces were looked for, the documents' typed text (and what a model said about
 each moment of a video) into `understanding.db` beside site.db, in one form: a `reading` per item
 and tool, its `finding`s (a kind, a value, the second in the video and on the tape, or the
 document's page), and a `description` per item and writer. It sends nothing anywhere, opens no video

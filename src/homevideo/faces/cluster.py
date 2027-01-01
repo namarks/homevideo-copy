@@ -182,17 +182,18 @@ def pet_names(db_path: Path) -> set[str]:
 def gallery(db_path: Path, only: set[str] | None = None) -> dict:
     """Every named face with a fingerprint: matrix, person name, media path, lock
     (``only``: just these people)."""
-    from .store import FaceStore, unpack
+    from .store import FaceStore, nobodys, unpack
 
     store = FaceStore(db_path, read_only=True)
     names, paths, vecs, locked = [], [], [], []
     with store.connect() as db:
         rows = db.execute(
-            """SELECT COALESCE(t.name, p.name) AS name, m.path, f.embedding, f.locked
+            f"""SELECT COALESCE(t.name, p.name) AS name, m.path, f.embedding, f.locked
                FROM face f JOIN person p ON p.id = f.person_id
                LEFT JOIN person t ON t.id = p.merged_into
                JOIN media m ON m.id = f.media_id
-               WHERE f.deleted_at IS NULL AND f.embedding IS NOT NULL AND p.name <> ''""")
+               WHERE f.deleted_at IS NULL AND f.embedding IS NOT NULL AND p.name <> ''
+               {nobodys(db)}""")
         for r in rows:
             if only is not None and r["name"] not in only:
                 continue

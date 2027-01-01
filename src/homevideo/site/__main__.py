@@ -446,6 +446,12 @@ def main(argv: list[str] | None = None) -> int:
                         "what means about the same in the descriptions of the videos "
                         "(homevideo.site.meaning). What is typed there goes to that address")
     s.add_argument("--meaning-model", metavar="NAME", help="its embedding model (default: a small Gemma)")
+    s.add_argument("--face-models", type=Path, metavar="DIR",
+                   help="look for faces in the photos and videos that are added on the site, and "
+                        "suggest names (homevideo.site.newfaces): the folder with the models that "
+                        "`homevideo faces add-photos --models` takes. Needs --family-root; off without it")
+    s.add_argument("--faces-python", metavar="PYTHON",
+                   help="a Python with numpy, onnxruntime and OpenCV for --face-models (default: the one this runs in)")
     s.add_argument("--looks", type=Path, metavar="DIR",
                    help="the search also finds photos by what is in the picture: the folder with the half of "
                         "the CLIP model that reads words (homevideo.faces.clip_words); needs --photo-vectors")
@@ -801,6 +807,13 @@ def main(argv: list[str] | None = None) -> int:
             except ValueError as exc:
                 p.error(str(exc))
             threading.Thread(target=icloud.keep_copying, daemon=True).start()
+        new_faces = None
+        if args.face_models:
+            if not added:
+                p.error("--face-models needs --family-root")
+            from .newfaces import NewFaces
+            new_faces = added.new_faces = NewFaces(faces, store, photos, args.face_models,
+                                                   args.faces_python, icloud=icloud)
         recipes = None
         if args.recipes_root:
             from .recipes import Recipes
@@ -831,13 +844,15 @@ def main(argv: list[str] | None = None) -> int:
                 p.error("--looks needs --photo-vectors")
             from .looks import Looks
             looks = Looks(args.looks, args.photo_vectors, args.looks_python)
-        serve(App(library, store, secure_cookies=args.secure_cookies, aliases=aliases,
+        app = App(library, store, secure_cookies=args.secure_cookies, aliases=aliases,
                   public_url=args.public_url, places=Places(args.places),
                   faces=faces, faces_root=args.faces_root, questions=args.questions,
                   media=media, media_logins=logins, photos=photos, items=items,
                   recipes=recipes, titles=titles, tiles=tiles, uploads=uploads,
-                  added=added, meaning=meaning, looks=looks, icloud=icloud),
-              args.host, args.port)
+                  added=added, meaning=meaning, looks=looks, icloud=icloud)
+        if new_faces is not None:  # (the App told it which faces are on which video: not before that)
+            threading.Thread(target=new_faces.keep_looking, daemon=True).start()
+        serve(app, args.host, args.port)
         return 0
     if args.command == "user" and args.no_password:
         try:

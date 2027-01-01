@@ -179,7 +179,7 @@ async function loadServer() {
 }
 
 const READ = { described: "A description", speech: "What was said", looking: "What happens, moment by moment",
-  dates: "The date on the tape", sorting: "Sorted: good photo or clutter", text: "Typed words" };
+  dates: "The date on the tape", sorting: "Sorted: good photo or clutter", faces: "Faces", text: "Typed words" };
 const READ_KINDS = { tape: "Tape videos", clip: "Phone videos", photo: "Photos", document: "Documents" };
 
 /** How much of the library each tool has read, from the record they share. */
@@ -224,6 +224,9 @@ function renderServer(d) {
   if (up.working) now.push(`${many(up.working, "upload")} being checked and added`);
   if (up.ready) now.push(`${many(up.ready, "upload")} waiting to be added${busy.importer && busy.importer.note ? `: ${esc(busy.importer.note)}` : ""}`);
   if (up.stopped) now.push(`<b>${many(up.stopped, "upload")} stopped: look at Add movies and TV</b>`);
+  const f = busy.faces;
+  if (f && f.waiting) now.push(f.trouble ? `<b>Faces in ${many(f.waiting, "new photo")} are not looked for: ${esc(f.trouble)}</b>` : `Looking for faces in ${many(f.waiting, "new photo")}`);
+  if (f && f.failed) now.push(`${many(f.failed, "new photo")} could not be opened to look for faces`);
   for (const j of d.jobs) if (j.state === "running") now.push(esc(j.name));
   $("#mg-server").innerHTML = `
     <section class="mg-box"><h2>Space left</h2>
