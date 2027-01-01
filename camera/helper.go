@@ -175,6 +175,9 @@ func (c *collector) report(ctx context.Context, say func(map[string]any)) {
 					st[name] = t.Unix()
 				}
 			}
+			for _, r := range st["recent"].([]map[string]any) {
+				r["taken"] = r["taken"].(time.Time).Unix()
+			}
 			say(map[string]any{"state": st})
 		}
 		select {
