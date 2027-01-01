@@ -1,0 +1,186 @@
+package main
+
+// The same work for an app that has its own screens and its own sign-in (Blooper for the Mac).
+// The app starts `from-camera helper`, and the two talk in lines of JSON: the app asks on the
+// input, and hears answers and how things stand on the output. Nothing listens on the network,
+// nothing is asked of the keychain (the app hands over both secrets, which are only kept in
+// memory), and the work ends when the input does, so it never outlives the app.
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const tell = 400 * time.Millisecond
+
+// Given by the app at the start.
+type beginning struct {
+	Dir      string `json:"dir"`    // for the settings and records of this login
+	Photos   string `json:"photos"` // where files wait
+	Password string `json:"password"`
+	session
+}
+
+type session struct {
+	Site  string `json:"site"`
+	Token string `json:"token"`
+	Login string `json:"login"`
+}
+
+func (s session) give(c *collector) error {
+	base, err := siteAddress(s.Site)
+	if err != nil {
+		return err
+	}
+	if err := c.secret.setSite(signedIn{base, s.Token}); err != nil {
+		return err
+	}
+	poke(c.webWake)
+	set := c.settings()
+	if set.Site == base && set.Login == s.Login {
+		return nil
+	}
+	return c.change(func(set *settings) { set.Site, set.Login, set.Keeper = base, s.Login, nil })
+}
+
+// helper works until the input ends. ready is for the tests: it may change what was given.
+func helper(in io.Reader, out io.Writer, ready func(*collector)) error {
+	lines := bufio.NewReader(in)
+	first, err := lines.ReadBytes('\n')
+	if err != nil {
+		return errors.New("nothing was asked")
+	}
+	var b beginning
+	if err := json.Unmarshal(first, &b); err != nil || b.Dir == "" || b.Photos == "" {
+		return errors.New("the first line has to say where to keep things")
+	}
+	if err := os.MkdirAll(b.Dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(b.Photos, 0o755); err != nil {
+		return err
+	}
+	alone, err := os.OpenFile(filepath.Join(b.Dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer alone.Close()
+	if err := syscall.Flock(int(alone.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return errors.New("another one is at work already")
+	}
+	s, err := openStore(b.Dir, b.Photos)
+	if err != nil {
+		return err
+	}
+	c := newCollector(s, &secrets{given: true, kept: map[string]string{}})
+	c.secret.set("camera", b.Password)
+	if err := b.session.give(c); err != nil {
+		return err
+	}
+	if ready == nil {
+		ready = func(*collector) {}
+	}
+	ready(c)
+
+	var saying sync.Mutex
+	say := func(what map[string]any) {
+		line, err := json.Marshal(what)
+		if err != nil {
+			log.Print(err)
+			return
+		}
+		saying.Lock()
+		defer saying.Unlock()
+		out.Write(append(line, '\n'))
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	var work sync.WaitGroup
+	for _, loop := range []func(context.Context){c.cameraLoop, c.siteLoop, func(ctx context.Context) { c.report(ctx, say) }} {
+		work.Add(1)
+		go func() { defer work.Done(); loop(ctx) }()
+	}
+	p := &page{collector: c}
+	for {
+		line, err := lines.ReadBytes('\n')
+		if err != nil {
+			break
+		}
+		var ask map[string]any
+		if json.Unmarshal(line, &ask) != nil {
+			continue
+		}
+		work.Add(1)
+		go func() { // (looking for the camera takes a while, and "pause" shouldn't wait for it)
+			defer work.Done()
+			var got any
+			var err error
+			if ask["do"] == "session" {
+				var s session
+				if err = json.Unmarshal(line, &s); err == nil {
+					err = s.give(c)
+				}
+				ready(c)
+			} else {
+				got, err = p.do(ctx, ask)
+			}
+			answer := map[string]any{"n": ask["n"]}
+			if more, ok := got.(map[string]any); ok {
+				answer["found"] = more["found"]
+			}
+			if err != nil {
+				answer["error"] = err.Error()
+			}
+			say(answer)
+		}()
+	}
+	// The app is gone. The camera is left as it should be, if it still answers.
+	stop()
+	over := make(chan struct{})
+	go func() { work.Wait(); close(over) }()
+	select {
+	case <-over:
+	case <-time.After(3 * time.Second):
+	}
+	return nil
+}
+
+// report says how things stand, whenever that has changed.
+func (c *collector) report(ctx context.Context, say func(map[string]any)) {
+	p := &page{collector: c}
+	before := ""
+	for {
+		c.store.mu.Lock()
+		now := fmt.Sprint(c.store.writes)
+		c.store.mu.Unlock()
+		c.mu.Lock()
+		now += fmt.Sprint(c.cam, c.web, c.left, c.missed, c.seen.Unix())
+		c.mu.Unlock()
+		if now != before {
+			before = now
+			st := p.state()
+			for _, name := range []string{"seen", "last"} {
+				if t := st[name].(time.Time); t.IsZero() {
+					delete(st, name)
+				} else {
+					st[name] = t.Unix()
+				}
+			}
+			say(map[string]any{"state": st})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(tell):
+		}
+	}
+}

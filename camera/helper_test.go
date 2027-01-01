@@ -1,0 +1,202 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// An app that talks to the helper.
+type app struct {
+	t     *testing.T
+	in    io.WriteCloser
+	lines chan map[string]any
+	over  chan error
+}
+
+func startHelper(t *testing.T, s *setup, first map[string]any) *app {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	a := &app{t, inW, make(chan map[string]any, 1000), make(chan error, 1)}
+	go func() {
+		a.over <- helper(inR, outW, func(c *collector) { c.nets, c.port = s.nets, s.port })
+		outW.Close()
+	}()
+	go func() {
+		scan := bufio.NewScanner(outR)
+		scan.Buffer(nil, 1<<20)
+		for scan.Scan() {
+			var m map[string]any
+			if err := json.Unmarshal(scan.Bytes(), &m); err != nil {
+				t.Errorf("not JSON: %s", scan.Text())
+			}
+			a.lines <- m
+		}
+		close(a.lines)
+	}()
+	t.Cleanup(func() { inW.Close() })
+	a.say(first)
+	return a
+}
+
+func (a *app) say(what map[string]any) {
+	b, _ := json.Marshal(what)
+	a.in.Write(append(b, '\n'))
+}
+
+func (a *app) until(what string, ok func(map[string]any) bool) map[string]any {
+	a.t.Helper()
+	late := time.After(20 * time.Second)
+	for {
+		select {
+		case m, open := <-a.lines:
+			if !open {
+				a.t.Fatalf("it ended before: %s", what)
+			}
+			if ok(m) {
+				return m
+			}
+		case <-late:
+			a.t.Fatalf("never: %s", what)
+		}
+	}
+}
+
+func (a *app) ask(n int, what map[string]any) map[string]any {
+	a.t.Helper()
+	what["n"] = n
+	a.say(what)
+	return a.until(fmt.Sprint(what["do"]), func(m map[string]any) bool { return m["n"] == float64(n) })
+}
+
+func doing(m map[string]any, side string) string {
+	st, _ := m["state"].(map[string]any)
+	one, _ := st[side].(map[string]any)
+	word, _ := one["doing"].(string)
+	return word
+}
+
+func (a *app) end() {
+	a.t.Helper()
+	a.in.Close()
+	select {
+	case err := <-a.over:
+		if err != nil {
+			a.t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		a.t.Fatal("it outlives the app")
+	}
+}
+
+func TestHelperForAnApp(t *testing.T) {
+	s := start(t)
+	s.cam.add(shot(0, made("DSC00001.JPG", 2_000_000)), shot(1, made("DSC00002.JPG", 30_000)))
+	dir, photos := filepath.Join(t.TempDir(), "login"), filepath.Join(t.TempDir(), "photos")
+	first := map[string]any{"dir": dir, "photos": photos, "password": "", "site": s.site.URL, "token": "token", "login": "someone"}
+	a := startHelper(t, s, first)
+	m := a.until("nothing set up", func(m map[string]any) bool { return doing(m, "camera") == "setup" })
+	if m["state"].(map[string]any)["has_camera"] != false {
+		t.Fatal(m)
+	}
+	found := a.ask(1, map[string]any{"do": "find"})["found"].([]any)
+	if len(found) != 1 {
+		t.Fatal(found)
+	}
+	one := found[0].(map[string]any)
+	if one["fingerprint"] != s.cam.print {
+		t.Fatal(one)
+	}
+	join := map[string]any{"do": "camera", "addr": one["addr"], "fingerprint": one["fingerprint"], "user": "cam", "password": "wrong"}
+	if got := a.ask(2, join); !strings.Contains(fmt.Sprint(got["error"]), "didn't take") {
+		t.Fatal(got)
+	}
+	join["password"] = s.cam.password
+	if got := a.ask(3, join); got["error"] != nil {
+		t.Fatal(got)
+	}
+	m = a.until("both sent", func(m map[string]any) bool {
+		st, _ := m["state"].(map[string]any)
+		counts, _ := st["counts"].(map[string]any)
+		return counts["sent"] == float64(2) && doing(m, "site") == "rest"
+	})
+	if last, _ := m["state"].(map[string]any)["last"].(float64); last < 1e9 {
+		t.Fatal(m)
+	}
+	a.end()
+
+	// Nothing secret is in its files.
+	for _, name := range []string{"settings.json", "files.json"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || strings.Contains(string(b), s.cam.password) || strings.Contains(string(b), `"token"`) {
+			t.Fatal(name, err)
+		}
+	}
+
+	// Started again, it knows the camera and what it has; signed out on the site, photos wait here.
+	s.cam.add(shot(2, made("DSC00003.JPG", 40_000)))
+	first["password"], first["token"] = s.cam.password, ""
+	a = startHelper(t, s, first)
+	a.until("the third is here", func(m map[string]any) bool {
+		st, _ := m["state"].(map[string]any)
+		counts, _ := st["counts"].(map[string]any)
+		return counts["here"] == float64(1) && doing(m, "site") == "setup"
+	})
+	if got := a.ask(1, map[string]any{"do": "session", "site": s.site.URL, "token": "token", "login": "someone"}); got["error"] != nil {
+		t.Fatal(got)
+	}
+	a.until("sent", func(m map[string]any) bool {
+		st, _ := m["state"].(map[string]any)
+		counts, _ := st["counts"].(map[string]any)
+		return counts["sent"] == float64(3)
+	})
+
+	// Only one at a time works on the same things.
+	b, _ := json.Marshal(first)
+	if err := helper(strings.NewReader(string(b)+"\n"), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "another") {
+		t.Fatal(err)
+	}
+	a.end()
+}
+
+func TestHelperSendsNowhereElse(t *testing.T) {
+	dir := t.TempDir()
+	for _, site := range []string{"http://media.example.com", "", "ftp://x"} {
+		b, _ := json.Marshal(map[string]any{"dir": dir, "photos": dir, "site": site, "token": "t", "login": "l"})
+		if err := helper(strings.NewReader(string(b)+"\n"), io.Discard, nil); err == nil {
+			t.Errorf("%q was taken", site)
+		}
+	}
+}
+
+// To try an app's screens by hand, with a camera and a site that aren't: build this test
+// (`go test -c`), and let the app start, in place of from-camera,
+// `FROM_CAMERA_SHOW=notes.txt from-camera.test -test.run TestShowHelper`. The notes say what to
+// type. Whatever site the app names, the photos go to the pretend one.
+func TestShowHelper(t *testing.T) {
+	notes := os.Getenv("FROM_CAMERA_SHOW")
+	if notes == "" {
+		t.Skip("only by hand")
+	}
+	skipOwn = false
+	s := start(t)
+	for i := range 6 {
+		s.cam.add(shot(i, made(fmt.Sprintf("DSC%05d.JPG", i+1), 2_000_000+i)))
+	}
+	s.cam.add(shot(7, made("DSC00007.JPG", 900_000), made("DSC00007.ARW", 2_500_000)), shot(9, made("C0001.MP4", 9000)))
+	os.WriteFile(notes, []byte("user: cam\npassword: "+s.cam.password+"\nfingerprint: "+s.cam.print+"\n"), 0o600)
+	err := helper(os.Stdin, os.Stdout, func(c *collector) {
+		c.nets, c.port = s.nets, s.port
+		c.secret.setSite(signedIn{s.site.URL, "token"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

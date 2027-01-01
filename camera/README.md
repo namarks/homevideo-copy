@@ -38,6 +38,12 @@ the camera's own Wi-Fi, and are sent once there is some.
 - Videos are off until chosen on its page: they are large. A RAW with a JPEG beside it is kept on
   the server, but isn't shown (`aside`, see AGENTS.md).
 
+## Inside another app
+
+`from-camera helper` is the same work for an app with its own screens and its own sign-in: Blooper
+for the Mac has it inside. They talk in lines of JSON (`helper.go`); there is no page, no login
+item and no use of the keychain, and the work ends when the app does.
+
 ## Building
 
 `go test ./...` needs no camera; `page_smoke.js` walks through the page in a browser. `make-mac-app.sh` makes the app on a Mac (`BUNDLE_ID`, and
