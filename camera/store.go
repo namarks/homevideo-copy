@@ -25,6 +25,7 @@ type settings struct {
 	Fingerprint string   `json:"camera"`       // the camera itself
 	Model       string   `json:"camera_model"` // what it said it is
 	Known       []string `json:"known"`        // addresses it had, the last one first
+	Nets        []string `json:"nets"`         // networks it was found on
 	ID          string   `json:"id"`           // this computer, as the camera knows it
 	Raw         bool     `json:"raw"`
 	Video       bool     `json:"video"`
@@ -35,9 +36,10 @@ type settings struct {
 
 // How far a file has come.
 const (
-	here    = "here" // on this computer, to be sent
-	sent    = "sent" // the server has it, checked; not on this computer any more
-	refused = "no"   // the server can't keep it; it stays on this computer
+	here    = "here"  // on this computer, to be sent
+	sent    = "sent"  // the server has it, checked; not on this computer any more
+	refused = "no"    // the server can't keep it; it stays on this computer
+	given   = "given" // with an app that sends by itself: it has the file now (see `handOver`)
 )
 
 type record struct {
@@ -48,6 +50,7 @@ type record struct {
 	State string    `json:"state"`
 	Why   string    `json:"why,omitempty"`
 	Aside bool      `json:"aside,omitempty"` // a RAW whose JPEG goes too
+	Ref   string    `json:"ref,omitempty"`   // what that app calls it
 	At    time.Time `json:"at"`              // when it came to this state
 }
 
@@ -86,6 +89,16 @@ func openStore(dir, photos string) (*store, error) {
 			return nil, err
 		}
 	}
+	for k, r := range s.records {
+		if r.Place == "" || filepath.IsAbs(r.Place) {
+			continue
+		}
+		// (An earlier version wrote a path from where it was started, if it was given such a folder.)
+		if _, err := os.Lstat(r.Place); err != nil {
+			r.Place = filepath.Join(s.photos, r.Place)
+			s.records[k] = r
+		}
+	}
 	// (Stopped between writing a file down and giving it its name: it is copied again.)
 	for k, r := range s.records {
 		if _, err := os.Lstat(r.Place); r.State == here && errors.Is(err, os.ErrNotExist) {
@@ -119,11 +132,25 @@ func (s *store) write(name string, what any) error {
 	return os.Rename(part, filepath.Join(s.dir, name))
 }
 
+// writeFiles: the records, with each place as it is inside the photos' folder (an iPhone moves that
+// one with every new version of the app).
+func (s *store) writeFiles() error {
+	out := make(map[string]record, len(s.records))
+	for k, r := range s.records {
+		if in, err := filepath.Rel(s.photos, r.Place); r.Place != "" && err == nil && filepath.IsLocal(in) {
+			r.Place = in
+		}
+		out[k] = r
+	}
+	return s.write("files.json", out)
+}
+
 func (s *store) settings() settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.set
 	c.Known = append([]string(nil), c.Known...)
+	c.Nets = append([]string(nil), c.Nets...)
 	return c
 }
 
@@ -146,7 +173,7 @@ func (s *store) put(key string, r record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records[key] = r
-	return s.write("files.json", s.records)
+	return s.writeFiles()
 }
 
 type keyed struct {
@@ -180,14 +207,19 @@ func (s *store) again(ago time.Duration) error {
 	any := false
 	for k, r := range s.records {
 		if r.State == refused && time.Since(r.At) >= ago {
-			r.State, r.Why, any = here, "", true
+			any = true
+			if r.Place == "" { // (its copy went with the app: it is copied again)
+				delete(s.records, k)
+				continue
+			}
+			r.State, r.Why = here, ""
 			s.records[k] = r
 		}
 	}
 	if !any {
 		return nil
 	}
-	return s.write("files.json", s.records)
+	return s.writeFiles()
 }
 
 // newPlace: a free name for a file that has arrived, under the day it was taken.
@@ -230,5 +262,5 @@ func (s *store) lose(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.records, key)
-	return s.write("files.json", s.records)
+	return s.writeFiles()
 }

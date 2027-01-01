@@ -16,3 +16,5 @@ clips/
 *.m2t
 node_modules/
 package-lock.json
+/camera/FromCamera.xcframework/
+/camera/smoke/iphone*
