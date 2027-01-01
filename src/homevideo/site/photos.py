@@ -47,7 +47,6 @@ import glob
 import hashlib
 import json
 import os
-import re
 import shutil
 import sqlite3
 import subprocess
@@ -57,7 +56,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import exif
+from ..tools import find_tool
+from . import exif, videotags
 from .colours import Colours, colour_of
 from .store import name_key
 
@@ -421,7 +421,12 @@ class Photos:
                 out["bytes"] = path.stat().st_size
             except OSError:
                 return out  # not reachable now: ask again next time
-            if not photo.get("clip"):  # (a video's file is not read for this)
+            if photo.get("clip"):
+                try:
+                    out.update(videotags.says(str(path)))
+                except OSError:
+                    return out  # the same
+            else:
                 out.update(exif.summary(exif.read(path)))
         if len(self._details) > 5000:
             self._details.clear()
@@ -1097,45 +1102,11 @@ def read_places(photos: Photos, store, places, *, window: str | None = None,
     return counts
 
 
-# ISO 6709, as phones write where a video was taken: "+37.7749-122.4194+050.000/".
-_ISO6709 = re.compile(r"([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)")
-
-
-def parse_iso6709(text: str) -> dict | None:
-    """{"lat", "lon"} from an ISO 6709 point in decimal degrees, or None."""
-    m = _ISO6709.match((text or "").strip())
-    if not m:
-        return None
-    lat, lon = float(m.group(1)), float(m.group(2))
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
-        return None
-    return {"lat": round(lat, 6), "lon": round(lon, 6)}
-
-
 def video_gps(path: str) -> dict | None:
-    """Where a phone or camera video was taken ({"lat", "lon"}), from its own tags
-    (iPhone: com.apple.quicktime.location.ISO6709; Android and others: location),
-    read by ffprobe from the file's head. None: the file holds no place. OSError:
-    the file (or ffprobe) could not be read, so it is tried again next time."""
-    tool = _tool("ffprobe")
-    if not tool:
-        raise OSError("ffprobe is needed to read where a video was taken")
-    with open(path, "rb") as fh:  # (unreachable share: OSError, not "no place")
-        fh.read(1)
-    try:
-        done = subprocess.run([tool, "-v", "error", "-print_format", "json",
-                               "-show_entries", "format_tags", str(path)],
-                              capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              timeout=60, check=True)
-        tags = (json.loads(done.stdout or "{}").get("format") or {}).get("tags") or {}
-    except (subprocess.SubprocessError, ValueError) as exc:
-        raise OSError(f"ffprobe could not read {path}") from exc
-    tags = {k.lower(): v for k, v in tags.items()}
-    for key in ("com.apple.quicktime.location.iso6709", "location", "location-eng"):
-        point = parse_iso6709(str(tags.get(key) or ""))
-        if point:
-            return point
-    return None
+    """Where a phone or camera video was taken ({"lat", "lon"}), from what it says itself
+    (homevideo.site.videotags). None: the file holds no place. OSError: the file (or
+    ffprobe) could not be read, so it is tried again next time."""
+    return videotags.says(path).get("gps")
 
 
 def live_key(path: str) -> tuple[str, str]:
@@ -1154,9 +1125,7 @@ def live_halves(paths) -> dict[tuple[str, str], str]:
 
 
 def _tool(name: str) -> str | None:
-    return shutil.which(name) or next(
-        (p for p in (f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}") if Path(p).exists()),
-        None)
+    return find_tool(name)
 
 
 def _ffmpeg() -> str | None:
@@ -1384,8 +1353,7 @@ def make_mp4(src: Path, out: Path, edge: int = 1440) -> bool:
 
 def poppler(name: str) -> str | None:
     """Where one of poppler's programs is, also for a service with a short PATH."""
-    return shutil.which(name) or next(
-        (p for p in (f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}") if Path(p).exists()), None)
+    return find_tool(name)
 
 
 # Bumped when PDF pages are drawn differently, so cached pictures are made again.

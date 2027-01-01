@@ -35,12 +35,13 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
-import shutil
 import subprocess
 import time
 import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
+
+from ..tools import find_tool
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff", ".dng", ".gif",
              ".webp", ".cr2", ".nef", ".arw"}
@@ -158,7 +159,8 @@ def _iso(value: str | None) -> str | None:
     "2019-05-06 12:30:45+00": the photo's local wall-clock time written the way the
     Immich import stored ``localDateTime`` (local time labelled +00), so new and
     imported rows sort and read alike."""
-    if not value or not isinstance(value, str) or value.startswith("0000"):
+    # (A video that wasn't told the time says 0: the first moment of 1904, in UTC.)
+    if not value or not isinstance(value, str) or value.startswith(("0000", "1903:12:31", "1904:01:01")):
         return None
     text = value.strip()
     date, _, clock = text.partition(" ")
@@ -171,15 +173,30 @@ def _iso(value: str | None) -> str | None:
     return f"{parts[0]}-{parts[1]}-{parts[2]} {clock}+00"
 
 
-DATE_TAGS = ("DateTimeOriginal", "SubSecDateTimeOriginal", "CreationDate", "CreateDate",
-             "MediaCreateDate", "ModifyDate")
+# The first one a file has counts: first those that say what the clock read where it was taken
+# (CreationDate: an iPhone's video; CreationDateValue: a Sony camera's). A video's CreateDate is
+# in UTC and comes out in this computer's own time, which can be another day.
+DATE_TAGS = ("DateTimeOriginal", "SubSecDateTimeOriginal", "CreationDate", "CreationDateValue",
+             "CreateDate", "MediaCreateDate", "ModifyDate")
+
+
+def _own_date(path: str) -> str | None:
+    """The same from what the site reads of a file itself, for a computer without exiftool."""
+    from ..site import exif, videotags
+
+    try:
+        said = videotags.says(path) if Path(path).suffix.lower() in VIDEO_EXT else exif.summary(exif.read(path))
+    except OSError:
+        return None
+    return said["taken"][:19].replace("T", " ") + "+00" if "taken" in said else None
 
 
 def dates_taken(paths: list[str], exiftool: str | None = None, guess: bool = True) -> dict[str, str]:
-    """path -> ISO local date taken, from exiftool (batches of 200), else file mtime
+    """path -> ISO local date taken, from exiftool (batches of 200; without it, as far as
+    the site can read the file itself), else file mtime
     (not ``guess``: only what the file itself says)."""
     out: dict[str, str] = {}
-    tool = exiftool or shutil.which("exiftool")
+    tool = exiftool or find_tool("exiftool")
     if tool:
         for i in range(0, len(paths), 200):
             chunk = paths[i:i + 200]
@@ -196,6 +213,10 @@ def dates_taken(paths: list[str], exiftool: str | None = None, guess: bool = Tru
                     if iso:
                         out[row.get("SourceFile")] = iso
                         break
+    for p in () if tool else paths:
+        iso = _own_date(p)
+        if iso:
+            out[p] = iso
     for p in paths if guess else ():
         if p not in out:
             try:
