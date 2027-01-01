@@ -220,6 +220,11 @@ def test_nobody_hears_of_a_photo_they_may_not_see(looking, tmp_path):
         assert [(f["name"], f["guess"]) for f in _get(ben, photo)[1]["faces"]] == [("Secret Friend", True)]
     assert _post(ben, f"{photo}/faces", {"face": face["id"], "name": "Secret Friend"})[0] == 200
     assert [f["name"] for f in _get(vera, photo)[1]["faces"]] == ["Secret Friend"]
+    # And now that she is told of them at all, their page still leaves out the photo that is a guess.
+    def on_page(call):
+        return {p["id"] for p in _get(call, base + "/api/person?name=Secret%20Friend")[1]["photos"]}
+    guessed = int(theirs["walt"][6:])
+    assert on_page(vera) == {int(name[6:])} and guessed in on_page(ben)
 
     assert new_photos.Matcher(app.faces).match(_vec(0, 0, 1))[0] is None
     assert new_photos.Matcher(app.faces, added=True).match(_vec(0, 0, 1))[0] is not None
