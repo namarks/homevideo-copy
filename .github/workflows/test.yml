@@ -43,6 +43,30 @@ jobs:
         env:
           SITE_BROWSER_REQUIRED: "1"
 
+  camera-mac:
+    # The same on a Mac, and the library for an iPhone app (camera/library.go).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: camera/go.mod
+          cache-dependency-path: camera/go.sum
+      - run: go test ./...
+        working-directory: camera
+      - run: ./make-library.sh
+        working-directory: camera
+      - name: Run it in a simulator
+        run: |
+          phone=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[]][-1].udid')
+          xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone"
+          xcrun simctl spawn "$phone" "$PWD/camera/smoke/iphonesimulator"
+      # (An artifact keeps no marks of what can be run, and a library has none.)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: from-camera-ios
+          path: camera/FromCamera.xcframework
+          retention-days: 30
   camera:
     # camera/: photos from a camera to the site, by themselves (Go).
     runs-on: ubuntu-latest

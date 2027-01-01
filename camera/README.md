@@ -10,7 +10,8 @@ camera  --Wi-Fi-->  this program, on a Mac  --internet-->  the site (POST /api/a
 It is an app without a window: opened once, it starts at every login and shows a page of its own
 at `http://127.0.0.1:48731/`, where the site and the camera are set up. It then
 
-1. looks for the camera on this computer's own network, by the fingerprint the camera shows,
+1. looks for the camera on this computer's own network, by the fingerprint the camera shows (a whole
+   network is only looked through where the camera was found before, or when somebody asks),
 2. copies what is new on the card (`~/Pictures/From Camera`), newest first,
 3. sends it to the site, and deletes its copy once the site has read the whole file back.
 
@@ -43,6 +44,10 @@ the camera's own Wi-Fi, and are sent once there is some.
 `from-camera helper` is the same work for an app with its own screens and its own sign-in: Blooper
 for the Mac has it inside. They talk in lines of JSON (`helper.go`); there is no page, no login
 item and no use of the keychain, and the work ends when the app does.
+
+`make-library.sh` makes the same helper as a library for an iPhone app, which can't start programs
+(`library.go`). There it can also leave the sending to the app (`collect`): it then only copies,
+and lets go of a file once the app says that the server has it.
 
 ## Building
 
