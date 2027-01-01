@@ -156,6 +156,7 @@ class Added:
                  backed_up: bool = False, logins: set[str] | None = None, items=None):
         self.root = Path(root).expanduser().resolve()
         self.store, self.faces, self.photos, self.items = store, faces, photos, items
+        self.new_faces = None  # (homevideo.site.newfaces, with serve --face-models)
         self.min_free = min_free
         # Whether the page may stop telling people to keep their own copies.
         self.backed_up = backed_up
@@ -174,7 +175,7 @@ class Added:
 
     def said(self) -> dict:
         """What the page needs to know to offer it."""
-        return {"backed_up": self.backed_up, "days": DELETED_DAYS, "kinds": {
+        return {"backed_up": self.backed_up, "days": DELETED_DAYS, "faces": self.new_faces is not None, "kinds": {
             "image": sorted(IMAGE_EXT), "video": sorted(VIDEO_EXT), "document": sorted(DOCUMENT_MIME)}}
 
     def _lock(self, name: str) -> threading.Lock:
@@ -544,6 +545,7 @@ class Added:
                     self.photos.forget(mid)
                     with self.faces.connect(write=True) as db:
                         db.execute("DELETE FROM media_version WHERE media_id = ?", (mid,))
+                        self.faces.forget_faces(db, mid)
                         # (The row stays, so its number is never another photo's.)
                         db.execute("UPDATE media SET hidden = 1, path = ? WHERE id = ?", (f"deleted/{mid}", mid))
                 elif item and self.items:
@@ -790,6 +792,8 @@ class Added:
         # (Not one of a whole library that this server fetches itself: the night's job makes those.)
         if about["kind"] == "video" and not about.get("brought"):
             self.photos.make_ready(mid)
+        if self.new_faces is not None:
+            self.new_faces.came(mid, username, brought=bool(about.get("brought")))
         return f"photo:{mid}"
 
     def _as_document(self, username: str, sent: str, about: dict, known: str | None) -> str:

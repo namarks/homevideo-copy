@@ -224,6 +224,9 @@ function renderServer(d) {
   if (up.working) now.push(`${many(up.working, "upload")} being checked and added`);
   if (up.ready) now.push(`${many(up.ready, "upload")} waiting to be added${busy.importer && busy.importer.note ? `: ${esc(busy.importer.note)}` : ""}`);
   if (up.stopped) now.push(`<b>${many(up.stopped, "upload")} stopped: look at Add movies and TV</b>`);
+  const f = busy.faces;
+  if (f && f.waiting) now.push(f.trouble ? `<b>Faces in ${many(f.waiting, "new photo")} are not looked for: ${esc(f.trouble)}</b>` : `Looking for faces in ${many(f.waiting, "new photo")}`);
+  if (f && f.failed) now.push(`${many(f.failed, "new photo")} could not be opened to look for faces`);
   for (const j of d.jobs) if (j.state === "running") now.push(esc(j.name));
   $("#mg-server").innerHTML = `
     <section class="mg-box"><h2>Space left</h2>

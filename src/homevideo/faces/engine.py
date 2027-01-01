@@ -154,27 +154,33 @@ def load_image(path: Path | str) -> np.ndarray:
     JPEG/PNG/TIFF go through Pillow, and HEIC too when ``pillow-heif`` is installed
     (``homevideo[heic]``). Anything Pillow still cannot open (most RAW, HEIC without
     the plugin) is converted into a temporary JPEG with ``sips`` on a Mac, else ffmpeg
-    (``homevideo.pictures``).
+    (``homevideo.pictures``). A RAW file is converted first: of many, Pillow opens
+    only the thumbnail they begin with.
     """
     from PIL import Image, ImageOps
 
-    from ..pictures import convert_to_jpeg, missing_reader_hint, register_heif
+    from ..pictures import RAW_SUFFIXES, convert_to_jpeg, missing_reader_hint, register_heif
 
     register_heif()
     path = Path(path)
-    try:
+
+    def opened(path):
         with Image.open(path) as im:
-            im = ImageOps.exif_transpose(im).convert("RGB")
-            rgb = np.asarray(im)
-    except Exception as exc:
+            return np.asarray(ImageOps.exif_transpose(im).convert("RGB"))
+
+    def converted(path):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "frame.jpg"
             if not convert_to_jpeg(path, out):
                 hint = missing_reader_hint(path)
-                raise OSError(f"cannot read {path.name}" + (f" ({hint})" if hint else "")) from exc
-            with Image.open(out) as im:
-                im = ImageOps.exif_transpose(im).convert("RGB")
-                rgb = np.asarray(im)
+                raise OSError(f"cannot read {path.name}" + (f" ({hint})" if hint else ""))
+            return opened(out)
+
+    first, then = (converted, opened) if path.suffix.lower() in RAW_SUFFIXES else (opened, converted)
+    try:
+        rgb = first(path)
+    except Exception:
+        rgb = then(path)
     return np.ascontiguousarray(rgb[:, :, ::-1])
 
 

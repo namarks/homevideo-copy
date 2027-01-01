@@ -6,7 +6,8 @@ database nobody is known yet, so every face stays on its own. This step does wha
 Immich's clustering did, so the site's People page can ask "Who is this?" once per
 person instead of once per face:
 
-1. Faces still without a person (not deleted, not locked, with a fingerprint) are
+1. Faces still without a person (not deleted, not locked, with a fingerprint, and not on
+   what somebody added as their own: ``store.nobodys``) are
    first matched to the people already there, the way ``add-photos`` names a face:
    at least ``min_faces`` of the 20 nearest placed faces of one person within cosine
    ``min_cos``, more than any other person. A named match is an unlocked ``engine``
@@ -35,6 +36,8 @@ import uuid
 from collections import Counter
 from pathlib import Path
 
+from .store import nobodys
+
 USER = "engine"
 CHUNK = 6000
 
@@ -52,10 +55,10 @@ def _save(record: Path, data: dict) -> None:
 def _unplaced(store) -> list[tuple[int, int, bytes]]:
     with store.connect() as db:
         return [(r[0], r[1], r[2]) for r in db.execute(
-            """SELECT f.id, f.media_id, f.embedding FROM face f
+            f"""SELECT f.id, f.media_id, f.embedding FROM face f
                WHERE f.person_id IS NULL AND f.deleted_at IS NULL AND f.locked = 0
                  AND f.embedding IS NOT NULL AND length(f.embedding) = 2048
-                 AND COALESCE(f.kind, 'face') = 'face'
+                 AND COALESCE(f.kind, 'face') = 'face' {nobodys(db)}
                ORDER BY f.id""")]
 
 

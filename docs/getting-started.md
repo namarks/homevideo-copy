@@ -176,6 +176,10 @@ seen only on photos (those for admins, the only logins sent faces nobody has
 confirmed). A single face on a photo can also be named from the photo viewer
 (tap a face).
 
+Photos that the family adds on the site itself (`serve --family-root`) are not in those
+folders. With `--face-models ~/homevideo-models/buffalo_l` the site looks for faces in each
+of them soon after it arrives, and suggests names the same way.
+
 ## What is optional or built for one household
 
 - `homevideo people`, `faces export-immich`, `faces import`, `faces check`,

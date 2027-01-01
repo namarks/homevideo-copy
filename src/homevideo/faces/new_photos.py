@@ -48,6 +48,7 @@ VIDEO_EXT = {".mov", ".mp4", ".m4v", ".avi", ".3gp"}
 SKIP_DIRS = {"@eaDir", "#recycle", ".DS_Store", "@Recycle"}
 
 USER = "engine"
+FRAME_MS = 1000  # the frame of a video that is looked at
 OWNER_KEY = "add_photos:"  # faces.db meta "add_photos:<batch>:<media id>" = path
 
 
@@ -209,10 +210,16 @@ def dates_taken(paths: list[str], exiftool: str | None = None, guess: bool = Tru
 # ---------------------------------------------------------------- naming
 
 class Matcher:
-    """Nearest faces that already have a person (named people and unnamed groups)."""
+    """Nearest faces that already have a person (named people and unnamed groups).
 
-    def __init__(self, store, min_cos: float = 0.5, min_faces: int = 3, k: int = 20):
+    ``added``: the faces on what somebody added on the site as well (``store.nobodys``
+    says why they are left out otherwise); ``match`` is then told whose photo it is for."""
+
+    def __init__(self, store, min_cos: float = 0.5, min_faces: int = 3, k: int = 20,
+                 added: bool = False):
         import numpy as np
+
+        from .store import nobodys
 
         self.np = np
         self.min_cos, self.min_faces, self.k = min_cos, min_faces, k
@@ -220,45 +227,65 @@ class Matcher:
             merged = {r[0]: r[1] for r in db.execute(
                 "SELECT id, merged_into FROM person WHERE merged_into IS NOT NULL")}
             self.names = {r[0]: r[1] for r in db.execute("SELECT id, name FROM person")}
-            rows = db.execute("""SELECT f.person_id, f.embedding FROM face f
-                                 JOIN person p ON p.id = f.person_id
-                                 WHERE f.deleted_at IS NULL AND f.embedding IS NOT NULL
-                                   AND p.hidden = 0""").fetchall()
+            which = f"""FROM face f JOIN person p ON p.id = f.person_id
+                        LEFT JOIN face_look l ON l.media_id = f.media_id
+                        WHERE f.deleted_at IS NULL AND length(f.embedding) = 2048
+                          AND p.hidden = 0 {"" if added else nobodys(db)}"""
 
-        def survivor(pid):
-            seen = set()
-            while pid in merged and pid not in seen:
-                seen.add(pid)
-                pid = merged[pid]
-            return pid
+            def survivor(pid):
+                seen = set()
+                while pid in merged and pid not in seen:
+                    seen.add(pid)
+                    pid = merged[pid]
+                return pid
 
-        people, vectors = [], []
-        for pid, blob in rows:
-            if blob and len(blob) == 2048:
-                people.append(survivor(pid))
-                vectors.append(np.frombuffer(blob, dtype=np.float32))
-        self.people = np.array(people, dtype=np.int64)
-        if vectors:
-            m = np.vstack(vectors)
-            self.vectors = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
-        else:
-            self.vectors = np.zeros((0, 512), dtype=np.float32)
+            # (Read into its place one by one: a big library is a few hundred MB, and
+            # twice that is more than a small computer has to spare. One read: the count
+            # and the rows are of the same moment.)
+            db.execute("BEGIN")
+            self.count = db.execute(f"SELECT COUNT(*) {which}").fetchone()[0]
+            self._vectors = np.zeros((self.count, 512), dtype=np.float32)
+            self._people = np.zeros(self.count, dtype=np.int64)
+            self._media = np.zeros(self.count, dtype=np.int64)
+            self._owners = np.zeros(self.count, dtype=np.int32)
+            self._whose = {None: 0}  # a login -> its number in _owners; 0: nobody's
+            for i, (pid, blob, media, owner) in enumerate(db.execute(
+                    f"SELECT f.person_id, f.embedding, f.media_id, l.owner {which}")):
+                self._vectors[i] = self._unit(np.frombuffer(blob, dtype=np.float32))
+                self._people[i], self._media[i] = survivor(pid), media
+                self._owners[i] = self._whose.setdefault(owner, len(self._whose))
 
-    def match(self, vector) -> tuple[int | None, float]:
+    def _unit(self, vector):
+        v = self.np.asarray(vector, dtype=self.np.float32)
+        return v / max(float(self.np.linalg.norm(v)), 1e-12)
+
+    @property
+    def people(self):
+        return self._people[:self.count]
+
+    def helps(self, owner: str, leave=()):
+        """Which faces may say who is on a photo of ``owner``'s, for ``match``: those on
+        their own and on what is nobody's, without those on the photos ``leave``."""
+        np = self.np
+        whose = self._owners[:self.count]
+        mine = (whose == 0) | (whose == self._whose.get(owner, -1))
+        return mine & ~np.isin(self._media[:self.count], np.fromiter(leave, np.int64))
+
+    def match(self, vector, among=None) -> tuple[int | None, float]:
         """(person id, best cosine) or (None, best cosine)."""
         np = self.np
-        if not len(self.people):
+        if not self.count:
             return None, 0.0
-        v = np.asarray(vector, dtype=np.float32)
-        v = v / max(float(np.linalg.norm(v)), 1e-12)
-        sims = self.vectors @ v
+        sims = self._vectors[:self.count] @ self._unit(vector)
+        if among is not None:
+            sims[~among] = -1.0
         k = min(self.k, len(sims))
         top = np.argpartition(-sims, k - 1)[:k]
         votes = Counter()
         best = {}
         for i in top:
             if sims[i] >= self.min_cos:
-                pid = int(self.people[i])
+                pid = int(self._people[i])
                 votes[pid] += 1
                 best[pid] = max(best.get(pid, -1.0), float(sims[i]))
         if not votes:
@@ -272,10 +299,47 @@ class Matcher:
     def add(self, person_id: int, vector) -> None:
         """A face just named joins the pool, so a burst of photos of a new face groups."""
         np = self.np
-        v = np.asarray(vector, dtype=np.float32)
-        v = v / max(float(np.linalg.norm(v)), 1e-12)
-        self.vectors = np.vstack([self.vectors, v[None, :]])
-        self.people = np.append(self.people, person_id)
+        if self.count == len(self._people):  # (room for many at once)
+            for name in ("_vectors", "_people", "_media", "_owners"):
+                old = getattr(self, name)
+                setattr(self, name, np.concatenate([old, np.zeros((1000, *old.shape[1:]), old.dtype)]))
+        self._vectors[self.count] = self._unit(vector)
+        self._people[self.count] = person_id
+        self.count += 1
+
+
+def look_for_faces(engine, path: str, kind: str, threshold: float = 0.7) -> tuple[list, tuple[int, int]]:
+    """The faces in a picture, or on a video's frame at ``FRAME_MS``: ([(box 0-1, score,
+    fingerprint)], (width, height))."""
+    from .engine import load_image, video_frame
+
+    img = load_image(path) if kind == "image" else video_frame(path, FRAME_MS / 1000)
+    h, w = img.shape[:2]
+    found = []
+    for face, vector in engine.analyze(img, threshold):
+        x1, y1, x2, y2 = face.box
+        box = (max(0.0, x1 / w), max(0.0, y1 / h), min(1.0, x2 / w), min(1.0, y2 / h))
+        if box[2] > box[0] and box[3] > box[1]:
+            found.append((box, float(face.score), vector))
+    return found, (w, h)
+
+
+def write_face(db, batch: str, media_id: int, kind: str, box, score: float, embedding: bytes,
+               person: int | None, source: str, now: float) -> int:
+    """A face that was found, with its line in the history."""
+    fid = db.execute("""
+        INSERT INTO face (media_id, frame_ms, x1, y1, x2, y2, score, embedding,
+                          model, person_id, source, locked, assigned_by,
+                          assigned_at, drawn)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'buffalo_l', ?, ?, 0, ?, ?, 0)""",
+        (media_id, FRAME_MS if kind == "video" else None, *box, score,
+         embedding, person, source, USER, now)).lastrowid
+    db.execute("""INSERT INTO face_history (batch, face_id, old_person_id,
+                      new_person_id, old_source, new_source, old_locked,
+                      new_locked, username, reason, created_at)
+                  VALUES (?, ?, NULL, ?, NULL, ?, NULL, 0, ?, 'new photo', ?)""",
+               (batch, fid, person, source, USER, now))
+    return fid
 
 
 # ---------------------------------------------------------------- the run
@@ -370,18 +434,7 @@ def run(db_path: Path, models: Path | None, roots: list[str], record: Path, *,
         faces, size = [], None
         if engine is not None and not item["hidden"]:
             try:
-                from .engine import load_image, video_frame
-
-                img = (load_image(path) if item["kind"] == "image"
-                       else video_frame(path, 1.0))
-                h, w = img.shape[:2]
-                size = (w, h)
-                for face, vector in engine.analyze(img, threshold):
-                    x1, y1, x2, y2 = face.box
-                    box = (max(0.0, x1 / w), max(0.0, y1 / h), min(1.0, x2 / w), min(1.0, y2 / h))
-                    if box[2] <= box[0] or box[3] <= box[1]:
-                        continue
-                    faces.append((box, float(face.score), vector))
+                faces, size = look_for_faces(engine, path, item["kind"], threshold)
             except Exception as exc:  # one bad file must not stop the run
                 # No media row: the next run tries this file again.
                 report["errors"].append({"path": path, "error": str(exc)[:300]})
@@ -415,18 +468,8 @@ def run(db_path: Path, models: Path | None, roots: list[str], record: Path, *,
                 else:
                     source = "detected"  # joins an unnamed group
                     report["grouped"] += 1
-                fid = db.execute("""
-                    INSERT INTO face (media_id, frame_ms, x1, y1, x2, y2, score, embedding,
-                                      model, person_id, source, locked, assigned_by,
-                                      assigned_at, drawn)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'buffalo_l', ?, ?, 0, ?, ?, 0)""",
-                    (media, 1000 if item["kind"] == "video" else None, *box, score,
-                     pack(vector), person, source, USER, now)).lastrowid
-                db.execute("""INSERT INTO face_history (batch, face_id, old_person_id,
-                                  new_person_id, old_source, new_source, old_locked,
-                                  new_locked, username, reason, created_at)
-                              VALUES (?, ?, NULL, ?, NULL, ?, NULL, 0, ?, 'new photo', ?)""",
-                           (batch, fid, person, source, USER, now))
+                write_face(db, batch, media, item["kind"], box, score, pack(vector), person,
+                           source, now)
                 if person is not None:
                     matcher.add(person, vector)
                 report["faces"] += 1

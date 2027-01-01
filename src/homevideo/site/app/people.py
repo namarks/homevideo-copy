@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 import time
 
+from ...faces.store import nobodys
 from ..store import name_key
 
 
@@ -200,10 +201,11 @@ class People:
         out: set[int] = set()
         try:
             with self.faces.connect() as db:
+                # (Not by a face on what somebody added: that is not everyone's to know of.)
                 free = {r[0]: (r[1], r[2]) for r in db.execute(
                     "SELECT f.person_id, SUM(f.track_id IS NULL), MAX(f.embedding IS NOT NULL)"
                     " FROM face f JOIN person p ON p.id = f.person_id"
-                    " WHERE f.deleted_at IS NULL AND p.name = ''"
+                    f" WHERE f.deleted_at IS NULL AND p.name = '' {nobodys(db)}"
                     " GROUP BY f.person_id")}
                 tracks = {r[0]: (r[1], r[2]) for r in db.execute(
                     "SELECT person_id, MAX(quality), SUM(dur) FROM ("

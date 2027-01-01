@@ -406,3 +406,23 @@ def test_folder_state_is_not_trusted_for_another_or_restored_database(tmp_path, 
     new_photos.run(db2, tmp_path, roots, tmp_path / "r4.json", folder_state=state,
                    log=lambda *_: None)
     assert json.loads((tmp_path / "r4.json").read_text())["media"] == []
+
+
+def test_a_raw_file_is_converted_before_its_thumbnail_is_taken(tmp_path, monkeypatch):
+    """Pillow opens many a RAW file as the small picture it begins with."""
+    image = pytest.importorskip("PIL.Image")
+    from homevideo import pictures
+    from homevideo.faces.engine import load_image
+    raw, jpeg = tmp_path / "DSC1.ARW", tmp_path / "DSC1.JPG"
+    for path in (raw, jpeg):
+        image.new("RGB", (16, 12), "red").save(path, "TIFF" if path is raw else "JPEG")
+    made = []
+
+    def convert(src, out, *args):
+        made.append(src.name)
+        image.new("RGB", (64, 48), "red").save(out, "JPEG")
+        return True
+    monkeypatch.setattr(pictures, "convert_to_jpeg", convert)
+    assert load_image(raw).shape == (48, 64, 3) and load_image(jpeg).shape == (12, 16, 3) and made == ["DSC1.ARW"]
+    monkeypatch.setattr(pictures, "convert_to_jpeg", lambda *args: False)
+    assert load_image(raw).shape == (12, 16, 3)  # (nothing here can: better than none)
