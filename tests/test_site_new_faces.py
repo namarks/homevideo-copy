@@ -54,6 +54,7 @@ class Engine:
                                       kps=None), v) for i, v in enumerate(WHO[colour])]
 
 look.engine_mod.FaceEngine = Engine
+look.engine_mod._cv2 = lambda: None
 sys.exit(look.main())
 """
 
@@ -89,7 +90,7 @@ def looking(adding, tmp_path):  # noqa: F811
 
     def make(models="models", **kw):
         made.append(NewFaces(app.faces, app.store, app.photos, tmp_path / models, program=program, **kw))
-        app.added.new_faces = made[-1]
+        app.added.new_faces, made[-1].scene_files = made[-1], app.scene_files
         return made[-1]
     yield app, base, root, make
     for one in made:
@@ -195,7 +196,7 @@ def test_nobody_hears_of_a_photo_they_may_not_see(looking, tmp_path):
 
     one._stop()  # (it reads who is who again when it starts, and every few minutes)
 
-    # The same face on Walt's next photo is a guess; on Vera's, Ben's and the library's it is nobody.
+    # The same face on Walt's next photo is a guess; on Vera's and Ben's it is nobody.
     theirs = {who: _add(call, base, "next.jpg", _jpeg("green", (70, 50)))[1]["key"]
               for who, call in (("walt", walt), ("vera", vera), ("ben", ben))}
     shared = _add(vera, base, "all.jpg", _jpeg("green", (72, 50)), "family")[1]["key"]
@@ -203,6 +204,23 @@ def test_nobody_hears_of_a_photo_they_may_not_see(looking, tmp_path):
     assert [f["name"] for f in _faces(app, theirs["walt"])] == ["Secret Friend"]
     for key in (theirs["vera"], theirs["ben"], shared):
         assert [f["name"] for f in _faces(app, key)] == [None], key
+
+    # Shared, his photo still doesn't tell whom the computer knows from the private ones: only
+    # he (were he an admin) and the keeper are asked. Once it is confirmed, it is on the photo.
+    for name in (theirs["walt"], _add(walt, base, "party.jpg", _jpeg("green", (74, 50)), "family")[1]["key"]):
+        one.look_at_all(linger=0)
+        app.store.set_visibility_of([name], "family", [], "walt")
+        face = _faces(app, name)[0]
+        assert face["name"] == "Secret Friend"
+        photo = f"{base}/api/photo/{name[6:]}"
+        assert _get(vera, photo)[1]["faces"] == [] and _seen(vera, base)[name]["people"] == []
+        assert _post(vera, f"{photo}/faces", {"face": face["id"], "name": "Somebody"})[0] == 404
+        assert "Secret Friend" not in json.dumps([_get(vera, base + url)[1] for url in ("/api/people", "/api/photos")])
+        assert _get(vera, base + "/api/person?name=Secret%20Friend")[0] == 404
+        assert [(f["name"], f["guess"]) for f in _get(ben, photo)[1]["faces"]] == [("Secret Friend", True)]
+    assert _post(ben, f"{photo}/faces", {"face": face["id"], "name": "Secret Friend"})[0] == 200
+    assert [f["name"] for f in _get(vera, photo)[1]["faces"]] == ["Secret Friend"]
+
     assert new_photos.Matcher(app.faces).match(_vec(0, 0, 1))[0] is None
     assert new_photos.Matcher(app.faces, added=True).match(_vec(0, 0, 1))[0] is not None
     from homevideo.faces.cluster import gallery
@@ -211,20 +229,35 @@ def test_nobody_hears_of_a_photo_they_may_not_see(looking, tmp_path):
 
 
 def test_what_is_kept_back_helps_nobody(looking, tmp_path):
-    """A name known only from photos an admin keeps to themselves, or that were deleted."""
+    """A name known only from what whoever is shown the guess may not see, or from what was deleted."""
     app, base, _, make = looking
-    cara = tmp_path / "nas" / "icloud"
-    _known(app.faces, cara, "Cara Quiet", *RED, folder="2020")
+    app.store.set_user("vera", "Vera", "testpassword")
+    app.store.update_user("vera", is_admin=True)
+    _known(app.faces, tmp_path, "Cara Quiet", *RED)
     with app.faces.connect() as db:
         keys = [f"photo:{r['id']}" for r in db.execute("SELECT id FROM media WHERE path LIKE '%Cara Quiet%'")]
-    ben, walt = _login(base, "ben"), _login(base, "walt")
-    app.store.set_visibility_of(keys, "private", [], "ben")
-    one = make()
-    bens, walts = (_add(call, base, "a.jpg", _jpeg("red"))[1]["key"] for call in (ben, walt))
-    one.look_at_all(linger=0)
-    assert [f["name"] for f in _faces(app, bens)] == ["Cara Quiet"]
-    assert [f["name"] for f in _faces(app, walts)] == [None]
+    for i, path in enumerate(app.scene_files("13:1")[:1] + app.scene_files("13:2")[:2]):  # (a tape's stills)
+        fid, _ = app.faces.add_face(path, (.6, .1, .8, .5), "importer", name="Tape Quiet", drawn=False, lock=True)
+        app.faces.set_embedding(fid, BLUE[i], "buffalo_l")
+    calls = {n: _login(base, n) for n in ("ben", "vera", "walt")}
+    one, size = make(), [60]
 
+    def named(who):
+        size[0] += 1
+        both = [_add(calls[who], base, "a.jpg", _jpeg(c, (size[0], 48)))[1]["key"] for c in ("red", "blue")]
+        one.look_at_all(linger=0)
+        return [_faces(app, key)[0]["name"] for key in both]
+    scenes = ["scene:13:1", "scene:13:2"]
+    assert named("vera") == named("walt") == named("ben") == ["Cara Quiet", "Tape Quiet"]
+    for level, logins in (("private", []), ("logins", ["walt"])):
+        app.store.set_visibility_of([*keys, *scenes], level, logins, "ben")
+        assert named("vera") == [None, None], level
+        # Of Walt's photos only Ben, the keeper, is shown a guess: and that is who may see them.
+        assert named("ben") == named("walt") == ["Cara Quiet", "Tape Quiet"], level
+    app.store.set_visibility_of([*keys, *scenes], "private", [], "vera")
+    assert named("ben") == named("walt") == named("vera") == [None, None]  # (Ben would be shown Vera's too)
+
+    walt = calls["walt"]
     for n in range(3):
         key = _add(walt, base, f"g{n}.jpg", _jpeg("green", (64 + n, 48)))[1]["key"]
         one.look_at_all(linger=0)
@@ -247,6 +280,11 @@ def test_deleted_for_good_takes_the_faces_along(looking, tmp_path):
     one._look(item)
     face = _faces(app, key)[0]
     app.faces.assign(face["id"], "Josephine Calloway", "walt")
+    app.faces.assign(face["id"], "Secret Friend", "walt")
+    with app.faces.connect(write=True) as db:
+        secret, other = (app.faces.person_id(db, n, "walt") for n in ("Secret Friend", "Other Secret"))
+    app.faces.merge_people(secret, other, "walt")
+    app.faces.assign(face["id"], "Josephine Calloway", "walt")
     person = _faces(app, key)[0]["person_id"]
     app.faces.set_portrait(person, face["id"], "walt")
     app.faces.reject(face["id"], "walt")
@@ -257,10 +295,17 @@ def test_deleted_for_good_takes_the_faces_along(looking, tmp_path):
     with app.faces.connect() as db:
         left = dict(db.execute("SELECT * FROM face WHERE id = ?", (face["id"],)).fetchone())
         assert left["embedding"] is None and left["person_id"] is None and left["deleted_at"] and left["x2"] == 0
-        for table in ("face_history", "rejection", "rejection_history", "person_portrait"):
+        said = db.execute("SELECT * FROM face_history WHERE face_id = ?", (face["id"],)).fetchall()
+        assert said and all(h["undone_at"] and h["old_person_id"] is h["new_person_id"] is None for h in said)
+        for table in ("rejection", "rejection_history", "person_portrait"):
             assert not db.execute(f"SELECT 1 FROM {table} WHERE face_id = ?", (face["id"],)).fetchone(), table
         assert not db.execute("SELECT 1 FROM face_look WHERE media_id = ?", (int(key[6:]),)).fetchone()
     assert app.faces.portraits() == {}
+    # What was done to them is told to nobody, nor can it be taken back.
+    assert "Secret" not in json.dumps(_get(_login(base, "ben"), base + "/api/changes")[1])
+    for batch in {h["batch"] for h in said}:
+        app.faces.undo(batch, "ben")
+    assert _faces(app, key) == []
 
     # Deleted while it was being looked at: nothing is written down.
     item = next(i for i in one._waiting() if f"photo:{i['id']}" == late)
@@ -333,7 +378,7 @@ def test_without_its_models_or_the_storage_no_photo_is_to_blame(looking, tmp_pat
     def nap(secs):
         naps.append((secs, _get(ben, base + "/api/admin/status")[1]["busy"]["faces"]))
         broken.command = one.command
-    monkeypatch.setattr(newfaces.time, "sleep", nap)
+    broken._nap = nap
     monkeypatch.setattr(newfaces, "LINGER", 0)
 
     class Enough(Exception):
@@ -346,8 +391,6 @@ def test_without_its_models_or_the_storage_no_photo_is_to_blame(looking, tmp_pat
     real = broken.look_at_all
     broken.look_at_all = lambda: real(0)
     broken._wake.wait = enough
-    broken.faces = app.faces
-    monkeypatch.setattr(broken, "_stop", broken._stop)
     with pytest.raises(Enough):
         broken.keep_looking()
     assert naps[0][0] == newfaces.REST and "doesn't start" in naps[0][1]["trouble"] and naps[0][1]["waiting"] == 1
@@ -385,16 +428,74 @@ def test_what_came_from_an_icloud_is_left_alone(looking, tmp_path):
         path.write_bytes(data)
         return {"size": len(data), "head": head, "pieces": [[len(data), head]]}
     before = app.added.bring("walt", "IMG_1.jpg", len(data), None, fetch)["key"]
-    one = make(icloud=SimpleNamespace(photos_brought=lambda: [(int(before[6:]), "walt"), (99999, "walt")]))
+    with app.faces.connect(write=True) as db:
+        db.execute("DELETE FROM face_look")  # (as it was before such photos were noted)
+    here = [int(before[6:]), 99999]
+
+    def brought(owner):
+        if owner == "walt" and here is None:
+            raise OSError("no such thing")
+        return here if owner == "walt" else []
+    one = make(icloud=SimpleNamespace(photos_brought=brought))
     data = _jpeg("green", (80, 60))
     head = hashlib.sha256(data).hexdigest()
     after = app.added.bring("walt", "IMG_2.jpg", len(data), None, fetch)["key"]
     assert _look(app, after)["done"] == 1 and one._wake.is_set() is False
-    one._start = lambda: pytest.fail("looked at")
-    one._wake.wait = lambda wait: (_ for _ in ()).throw(KeyboardInterrupt)
+    # When it can't be read what came that way, his photos wait, and nobody else's do.
+    here, was = None, here
+    bens = _add(_login(base, "ben"), base, "b.jpg", _jpeg("green"))[1]["key"]
+    one._wake.wait = lambda wait: (_ for _ in ()).throw(KeyboardInterrupt) if wait == newfaces.LOOK else False
     with pytest.raises(KeyboardInterrupt):
         one.keep_looking()
-    assert one.waiting() == {} and _look(app, before)["done"] == 1
+    assert one.waiting() == {int(before[6:]): False} and len(_faces(app, bens)) == 1
+    here = was
+    with pytest.raises(KeyboardInterrupt):
+        one.keep_looking()
+    assert one.waiting() == {} and _look(app, before)["done"] == 1 and _faces(app, before) == []
+    assert one._held == set()
+
+
+def test_cut_off_by_a_restart(looking, capsys):
+    """A photo the site stopped at is looked at at once the next time, and once only; one that
+    was given up gets another try."""
+    app, base, _, make = looking
+    ben = _login(base, "ben")
+    key, old = (_add(ben, base, f"{n}.jpg", _jpeg("green", (60 + n, 48)))[1]["key"] for n in range(2))
+    with app.faces.connect(write=True) as db:
+        db.execute("INSERT INTO face_look VALUES (?, 'ben', ?, 0, 0, 'no answer')", (int(old[6:]), newfaces.TRIES))
+
+    def stopped(asked):
+        raise KeyboardInterrupt
+    for n in (1, 2):
+        one = make()
+        one._ask = stopped
+        one._first()
+        assert one._next()["id"] == int((key if n == 1 else old)[6:])
+        if n == 1:
+            with pytest.raises(KeyboardInterrupt):
+                one.look_at_all(linger=0)
+            one = make()
+            one._first()
+            assert one._next()["id"] == int(key[6:])
+            one._ask = stopped
+            with pytest.raises(KeyboardInterrupt):
+                one.look_at_all(linger=0)
+    one = make()
+    one._first()
+    one._first()
+    one.look_at_all(linger=0)
+    assert len(_faces(app, old)) == 1 and one.waiting() == {int(key[6:]): False}
+
+
+def test_a_box_around_two_people(looking, tmp_path):
+    """Nobody can say which of the two it names, so neither teaches what that one looks like."""
+    app, base, _, make = looking
+    ben = _login(base, "ben")
+    key = _add(ben, base, "two.jpg", _jpeg("magenta"))[1]["key"]
+    assert _post(ben, f"{base}/api/photo/{key[6:]}/faces", {"box": [.08, .08, .72, .52], "name": "Kate Calloway"})[0] == 200
+    make().look_at_all(linger=0)
+    found = _faces(app, key)
+    assert sorted((f["name"] or "", f["embedding"] is not None) for f in found) == [("", True), ("Kate Calloway", False)]
 
 
 def test_a_library_that_was_never_added_to(tmp_path):

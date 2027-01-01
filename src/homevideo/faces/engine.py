@@ -192,7 +192,7 @@ def video_frame(path: Path | str, seconds: float) -> np.ndarray:
            "-f", "image2pipe", "-vcodec", "png", "-"]
     # stdin from /dev/null: ffmpeg grabs a terminal on stdin, which stops a background job.
     data = subprocess.run(cmd, check=True, capture_output=True,
-                          stdin=subprocess.DEVNULL).stdout
+                          stdin=subprocess.DEVNULL, timeout=240).stdout
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise RuntimeError(f"no frame at {seconds:.2f} s in {path}")

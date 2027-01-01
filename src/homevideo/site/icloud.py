@@ -532,18 +532,18 @@ class ICloud:
         finally:
             db.close()
 
-    def photos_brought(self) -> list[tuple[int, str]]:
-        """(media id, whose) of every photo and video that came here this way."""
-        out = []
-        for path in self.root.glob("*/seen.db"):
-            try:
-                login = json.loads((path.parent / "state.json").read_text("utf-8"))["login"]
-                with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)) as db:
-                    out += [(int(item[6:]), login) for item, in db.execute(
-                        "SELECT item FROM seen WHERE item LIKE 'photo:%'")]
-            except (OSError, ValueError, KeyError, TypeError) as exc:
-                raise OSError(f"what came from iCloud can't be read: {type(exc).__name__}") from exc
-        return out
+    def photos_brought(self, username: str) -> list[int]:
+        """The media ids of the photos and videos that came here this way for this person."""
+        path = self._folder(username) / "seen.db"
+        if not path.exists():
+            return []
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)) as db:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'seen'").fetchone():
+                    return []  # (the site stopped as it made it)
+                return [int(item[6:]) for item, in db.execute("SELECT item FROM seen WHERE item LIKE 'photo:%'")]
+        except sqlite3.Error as exc:
+            raise OSError(f"what came from an iCloud can't be read: {exc}") from exc
 
     def copy(self, username: str) -> None:
         """One turn of one person's copy. Everything it learns is noted as it goes."""

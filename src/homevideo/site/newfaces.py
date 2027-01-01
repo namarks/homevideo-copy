@@ -11,11 +11,12 @@ restart it goes on where it was, and nothing is looked at twice.
 
 What it must keep to:
 
-- A suggestion is a guess (``engine``, not locked), shown like any other: to admins who may
-  see the photo. Nobody is shared a photo, or named to anyone else, because of one.
+- A suggestion is a guess (``engine``, not locked). On a photo that is somebody's own, only
+  its owner (an admin) and the keeper are shown it (``App.photo_seen``), whoever else it is
+  shared with. Nobody is shared a photo because of one.
 - A photo that was added is somebody's own. Its faces help to name faces on that person's
-  own photos and nowhere else (``Matcher.helps``, ``store.nobodys``), and what was deleted,
-  or an admin keeps to themselves, helps nobody else.
+  own photos and nowhere else (``Matcher.helps``, ``store.nobodys``), and nor does anything
+  that those who are shown the guess may not see themselves (``_not_to_help``).
 - What the site copies from someone's iCloud by itself (homevideo.site.icloud) is left alone:
   a whole library is not what its owner chose to add here.
 - Deleted for good, a photo takes its faces along (``FaceStore.forget_faces``).
@@ -24,6 +25,7 @@ What it must keep to:
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import queue
@@ -32,10 +34,12 @@ import sys
 import threading
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 
 from ..faces.new_photos import FRAME_MS, write_face
-from .added import IMAGE_EXT, is_raw
+from .access import Access
+from .added import IMAGE_EXT, is_raw, leave_alone
 
 PROGRAM = Path(__file__).parents[1] / "faces" / "look.py"
 START = 180.0  # seconds the program has to load its models
@@ -46,10 +50,17 @@ AGAIN = 3600.0
 REST = 900.0  # without a program that works, or the storage: tried again after this
 TELL = 5.0  # the pages hear of new faces at most this often
 LOOK = 3600.0  # also without being woken
+KEPT = 300.0  # what may not help is worked out again after this, also when no rule changed
 
 
 class Trouble(OSError):
     """The program can't work at all: no photo's fault."""
+
+
+def _shared(a, b) -> float:
+    """How much of two boxes together is in both."""
+    both = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return both / max(1e-9, sum((x[2] - x[0]) * (x[3] - x[1]) for x in (a, b)) - both)
 
 
 def _same(a, b) -> bool:
@@ -73,25 +84,43 @@ class NewFaces:
         self._wake = threading.Event()
         self._run = self._said = None
         self._n = 0
+        self._nap = time.sleep
+        # The faces-database paths of a tape video and its stills (the site says: App.scene_files).
+        self.scene_files = lambda sid: []
+        self._kept: tuple = (None, 0.0, {})  # what `_not_to_help` answered
+        self._held: set[str] = set()  # whose iCloud copies can't be told from what they added
         self._tell: set[int] = set()
         self._told = 0.0
 
     # ---- what waits -----------------------------------------------------------------
 
-    def came(self, media_id: int, owner: str, brought: bool = False) -> None:
-        """Something was added. ``brought``: by the site itself, from someone's iCloud."""
-        if brought:
-            self._leave([(media_id, owner)])
-        else:
-            self._wake.set()
+    def came(self) -> None:
+        """Something was added."""
+        self._wake.set()
 
-    def _leave(self, rows: list[tuple[int, str]]) -> None:
-        if rows:
-            with self.faces.connect(write=True) as db:
-                # (Only what this database knows: it may be an older copy put back.)
-                db.executemany("INSERT OR IGNORE INTO face_look (media_id, owner, at, done)"
-                               " SELECT id, ?, ?, 1 FROM media WHERE id = ?",
-                               [(owner, time.time(), mid) for mid, owner in rows])
+    def _first(self) -> None:
+        """When the site starts. What was cut off when it stopped is looked at again at once,
+        as if it had not been tried, but so only once: it may have been what stopped it. And
+        what was given up gets one more try: this may be a version that can read it."""
+        with self.faces.connect(write=True) as db:
+            db.execute("""UPDATE face_look SET tries = MAX(0, tries - 1), at = 0, error = 'cut off'
+                          WHERE done = 0 AND error IS NULL""")
+            db.execute("UPDATE face_look SET tries = ? WHERE done = 0 AND tries >= ?", (TRIES - 1, TRIES))
+
+    def _leave_icloud(self) -> None:
+        """Note what came from someone's iCloud before such photos were noted as they came."""
+        held = set()
+        for owner in set(self.store.owners().values()) if self.icloud is not None else ():
+            try:
+                came = self.icloud.photos_brought(owner)
+            except OSError as exc:
+                held.add(owner)  # (none of theirs is looked at then; everyone else's is)
+                print(f"faces in new photos: {owner}: {exc}", flush=True)
+                continue
+            if came:
+                with self.faces.connect(write=True) as db:
+                    leave_alone(db, came, owner)
+        self._held = held
 
     def _waiting(self) -> list[dict]:
         """What is still to be looked at, the newest first, and what failed after that."""
@@ -117,9 +146,10 @@ class NewFaces:
     def _next(self) -> dict | None:
         now = time.time()
         for item in self._waiting():
-            if item["tries"] < TRIES and now - item["at"] >= AGAIN * item["tries"]:
+            if item["tries"] < TRIES and now - item["at"] >= AGAIN * item["tries"] and item["owner"] not in self._held:
                 if item["kind"] == "image" and is_raw(item["path"]) and self._has_twin(item):
-                    self._leave([(item["id"], item["owner"])])
+                    with self.faces.connect(write=True) as db:
+                        leave_alone(db, [item["id"]], item["owner"])
                     continue
                 return item
         return None
@@ -128,43 +158,68 @@ class NewFaces:
         """Whether a RAW file's picture is here too, beside it: one of the two is enough."""
         stem = str(Path(raw["path"]).with_suffix(""))
         names = [stem + e for ext in sorted(IMAGE_EXT) for e in (ext, ext.upper())]
+        deleted = self.store.deleted()
         with self.faces.connect() as db:
-            return db.execute(f"""SELECT 1 FROM media WHERE hidden = 0 AND taken_at IS ?
-                                  AND path IN ({','.join('?' * len(names))})""",
-                              (raw["taken_at"], *names)).fetchone() is not None
+            return any(f"photo:{r['id']}" not in deleted for r in db.execute(
+                f"""SELECT id FROM media WHERE hidden = 0 AND taken_at IS ?
+                    AND path IN ({','.join('?' * len(names))})""", (raw["taken_at"], *names)))
 
     def _not_to_help(self, owner: str) -> list[int]:
-        """Photos whose faces say nothing about ``owner``'s: deleted ones, and those that are
-        nobody's own but that an admin keeps to themselves."""
-        owners = self.store.owners()
-        keys = set(self.store.deleted()) | {
-            k for k, rule in self.store.visibility().items()
-            if rule["level"] == "private" and k not in owners and rule["by"] != owner}
-        return sorted(int(k[6:]) for k in keys if k.startswith("photo:") and k[6:].isdigit())
+        """Photos, videos and stills whose faces say nothing about ``owner``'s: deleted ones,
+        and what is nobody's own but that not everyone who is shown the guess may see (the
+        keeper, and the owner when that is an admin)."""
+        state, now = self.store.visibility_state(), time.monotonic()
+        if state is None or state != self._kept[0] or now - self._kept[1] > KEPT:
+            self._kept = (state, now, {})
+        if owner in self._kept[2]:
+            return self._kept[2][owner]
+        rules, owners, deleted = self.store.visibility(), self.store.owners(), self.store.deleted()
+        keeper = self.store.keeper()
+        told = [Access(rules, u, owners, keeper, deleted=deleted) for u in self.store.users()
+                if u["username"] == keeper or u["username"] == owner and u["is_admin"]]
+        out = {int(k[6:]) for k in deleted if k.startswith("photo:") and k[6:].isdigit()}
+        paths = []
+        for key in rules:
+            if key in owners or all(acc.can_see(key) for acc in told):
+                continue
+            if key.startswith("photo:") and key[6:].isdigit():
+                out.add(int(key[6:]))
+            elif key.startswith("scene:"):
+                paths += self.scene_files(key[6:])
+        with self.faces.connect() as db:
+            for start in range(0, len(paths), 500):
+                part = paths[start:start + 500]
+                out |= {r[0] for r in db.execute(
+                    f"SELECT id FROM media WHERE path IN ({','.join('?' * len(part))})", part)}
+        self._kept[2][owner] = sorted(out)
+        return self._kept[2][owner]
 
     # ---- looking --------------------------------------------------------------------
 
     def keep_looking(self) -> None:
         """In the background for as long as the site runs."""
+        first = True
         while True:
             wait = LOOK
             try:
-                # (What came from an iCloud before this was switched on.)
-                if self.icloud is not None:
-                    self._leave(self.icloud.photos_brought())
+                if first:
+                    self._first()
+                if first or self._held:
+                    self._leave_icloud()
+                first = False
                 self.look_at_all()
                 self.trouble = None
             except Trouble as exc:
                 self.trouble, wait = str(exc), REST
                 print(f"faces in new photos: {exc}; tried again later", flush=True)
             except Exception as exc:  # (never the end of it: the databases may be busy)
-                wait = REST
+                self.trouble, wait = "something went wrong, as the site's log says", REST
                 print(f"faces in new photos: {exc!r}", flush=True)
             finally:
                 self._stop()
                 self._say()
             if wait == REST:
-                time.sleep(wait)  # (being woken would change nothing)
+                self._nap(wait)  # (being woken would change nothing)
             else:
                 self._wake.wait(wait)
 
@@ -216,14 +271,14 @@ class NewFaces:
             there = db.execute("SELECT * FROM face WHERE media_id = ?", (item["id"],)).fetchall()
             on = {self.faces._survivor(db, f["person_id"]) for f in there
                   if f["person_id"] is not None and f["deleted_at"] is None}
-            for f in found:
+            theirs, sure = self._drawn(found, [g for g in there if g["frame_ms"] == ms])
+            for n, f in enumerate(found):
                 embedding = base64.b64decode(f["embedding"])
-                same = next((g for g in there if g["frame_ms"] == ms
-                             and _same(f["box"], (g["x1"], g["y1"], g["x2"], g["y2"]))), None)
+                same = theirs.get(n)
                 if same is not None:
                     # Somebody drew it already (or took it away): theirs, and now it can
                     # help to know them on the next photo.
-                    if same["embedding"] is None and same["deleted_at"] is None:
+                    if n in sure and same["embedding"] is None and same["deleted_at"] is None:
                         db.execute("UPDATE face SET embedding = ?, model = 'buffalo_l' WHERE id = ?",
                                    (embedding, same["id"]))
                     continue
@@ -240,6 +295,23 @@ class NewFaces:
                 changed = True
             db.execute("UPDATE face_look SET done = 1, error = NULL, at = ? WHERE media_id = ?", (now, item["id"]))
         return changed
+
+    @staticmethod
+    def _drawn(found: list[dict], there: list) -> tuple[dict, set[int]]:
+        """Which faces that were found are there already, {its place in ``found``: the row},
+        each row for one face, and which of those it surely is: in a box drawn around two
+        people, either could be the one it names."""
+        def near(f, g):
+            box = g["x1"], g["y1"], g["x2"], g["y2"]
+            return _shared(f["box"], box) if _same(f["box"], box) else 0.0
+        pairs = sorted(((near(f, g), n, k) for n, f in enumerate(found) for k, g in enumerate(there)),
+                       key=lambda p: -p[0])
+        fits = Counter(k for score, _, k in pairs if score)
+        theirs, taken = {}, {}
+        for score, n, k in pairs:
+            if score and n not in theirs and k not in taken:
+                theirs[n], taken[k] = there[k], n
+        return theirs, {n for k, n in taken.items() if fits[k] == 1}
 
     def _say(self) -> None:
         """Show the new faces on the pages now, not at the catalog's next rebuild."""
@@ -303,4 +375,5 @@ class NewFaces:
             run.wait(5)
         except (OSError, subprocess.TimeoutExpired):
             run.kill()
-            run.wait()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                run.wait(5)  # (one that waits for a disk goes when that answers)

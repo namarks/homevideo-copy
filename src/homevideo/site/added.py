@@ -138,6 +138,14 @@ def _sum_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def leave_alone(db, media_ids, owner: str) -> None:
+    """Note (in faces.db) that no faces are to be looked for in these of ``owner``'s."""
+    # (Only those this database knows: it may be an older copy put back.)
+    db.executemany("INSERT OR IGNORE INTO face_look (media_id, owner, at, done)"
+                   " SELECT id, ?, ?, 1 FROM media WHERE id = ?",
+                   [(owner, time.time(), mid) for mid in media_ids])
+
+
 def jpeg_size(path: Path) -> tuple[int, int] | None:
     """(width, height) of a JPEG, from its header."""
     with open(path, "rb") as f:
@@ -787,13 +795,15 @@ class Added:
                                           taken_at=about["taken"], width=about["w"], height=about["h"], hidden=1)
             self.store.set_added(sent, username, f"photo:{mid}", about)
         with self.faces.connect(write=True) as db:
+            if about.get("brought"):  # (no faces are looked for in it: homevideo.site.newfaces)
+                leave_alone(db, [mid], username)
             db.execute("UPDATE media SET hidden = 0 WHERE id = ?", (mid,))
         self.photos.take_in(mid)
         # (Not one of a whole library that this server fetches itself: the night's job makes those.)
         if about["kind"] == "video" and not about.get("brought"):
             self.photos.make_ready(mid)
-        if self.new_faces is not None:
-            self.new_faces.came(mid, username, brought=bool(about.get("brought")))
+        if self.new_faces is not None and not about.get("brought"):
+            self.new_faces.came()
         return f"photo:{mid}"
 
     def _as_document(self, username: str, sent: str, about: dict, known: str | None) -> str:

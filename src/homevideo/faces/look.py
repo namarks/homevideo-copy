@@ -20,6 +20,7 @@ import argparse
 import base64
 import json
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -74,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     os.nice(NICE)  # (whatever else this computer does comes first)
     engine_mod.THREADS = args.threads
+    # (Whatever is missing here ends it before it is ready, so no picture is blamed for it.)
+    engine_mod._cv2()
+    if shutil.which("ffmpeg") is None:
+        sys.exit("ffmpeg is not installed: a video's frame can't be read")
     looker = Looker(args.db, engine_mod.FaceEngine(args.models, "cpu"))
     print(json.dumps({"ready": True}), flush=True)
     for line in sys.stdin:

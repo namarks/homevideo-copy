@@ -366,15 +366,16 @@ Faces in what was added (`site/newfaces.py`, `serve --face-models DIR [--faces-p
 without it; DIR is what `faces add-photos --models` takes): within a minute or so of its arrival a
 photo is looked at by a program of its own (`faces/look.py`; the site still needs neither numpy nor
 onnxruntime), one at a time, at a low priority, which ends a minute after the last one. It names a
-face the way `add-photos` does: a guess (`engine`, unlocked) that only admins who may see the photo
-are shown, and that shares nothing. The site writes, photo and note together (faces.db `face_look`),
+face the way `add-photos` does: a guess (`engine`, unlocked), which shares nothing. On a photo that is
+somebody's own, faces nobody has confirmed are sent only to its owner (when that is an admin) and the
+keeper, whoever else it is shared with (`App.photo_seen`). The site writes, photo and note together (faces.db `face_look`),
 so it goes on after a restart and looks at nothing twice; what was added before it was switched on is
 looked at too. One that can't be looked at is tried three times; Manage, Server says what waits and
 why. A RAW beside its JPEG is left out, and so is what the site copies from someone's iCloud.
 What somebody added is theirs, so the faces on it help to name faces on that person's own photos and
 on nobody else's: `add-photos`, `group` and `cluster` leave them out (`store.nobodys`), and so must
-any new tool that learns from faces or counts them for a page. What was deleted, or an admin keeps to
-themselves, helps nobody else either (`NewFaces._not_to_help`).
+any new tool that learns from faces or counts them for a page. Nor does anything help that the
+owner or the keeper may not see, or that was deleted (`NewFaces._not_to_help`).
 
 A camera's RAW files (`added.RAW_EXT`) are taken from a program that sends them, not offered on
 the page: a photo like any other where this computer can open them. With `aside: true` in `POST

@@ -227,8 +227,11 @@ class Matcher:
             merged = {r[0]: r[1] for r in db.execute(
                 "SELECT id, merged_into FROM person WHERE merged_into IS NOT NULL")}
             self.names = {r[0]: r[1] for r in db.execute("SELECT id, name FROM person")}
+            # (A database that no site has used yet has nothing that was added.)
+            looks = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'face_look'").fetchone()
+            own = ("LEFT JOIN face_look", "l.owner") if looks else ("LEFT JOIN (SELECT 0 AS media_id)", "NULL")
             which = f"""FROM face f JOIN person p ON p.id = f.person_id
-                        LEFT JOIN face_look l ON l.media_id = f.media_id
+                        {own[0]} l ON l.media_id = f.media_id
                         WHERE f.deleted_at IS NULL AND length(f.embedding) = 2048
                           AND p.hidden = 0 {"" if added else nobodys(db)}"""
 
@@ -250,7 +253,7 @@ class Matcher:
             self._owners = np.zeros(self.count, dtype=np.int32)
             self._whose = {None: 0}  # a login -> its number in _owners; 0: nobody's
             for i, (pid, blob, media, owner) in enumerate(db.execute(
-                    f"SELECT f.person_id, f.embedding, f.media_id, l.owner {which}")):
+                    f"SELECT f.person_id, f.embedding, f.media_id, {own[1]} {which}")):
                 self._vectors[i] = self._unit(np.frombuffer(blob, dtype=np.float32))
                 self._people[i], self._media[i] = survivor(pid), media
                 self._owners[i] = self._whose.setdefault(owner, len(self._whose))

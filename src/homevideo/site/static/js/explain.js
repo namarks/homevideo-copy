@@ -35,7 +35,7 @@ export function openExplain() {
     <ul class="ex-more">
       <li>What you add is yours. Only you can share it, stop sharing it${adding ? " or delete it" : ""}.</li>
       ${adding ? `<li>Deleted something by mistake? You can get it back for ${adding.days} days, from "Recently deleted" in My things.</li>` : ""}
-      ${adding && adding.faces ? "<li>The server looks for faces in the photos you add. It does that itself and sends them nowhere. The names it guesses are shown only to whoever manages this site, and only on photos they can see already.</li>" : ""}
+      ${adding && adding.faces ? `<li>The server looks for faces in the photos you add. It does that itself and sends them nowhere. The names it guesses are shown only to ${keep ? `${state.user.is_admin ? "you and " : ""}${esc(keep)}` : "you"}, never to the others you share a photo with.</li>` : ""}
       <li>Only people with a family login can get in. Nobody else can see anything here.</li>
       ${CIRCLE.moviesOnly.length ? `<li>${esc(listed(CIRCLE.moviesOnly))} can sign in for movies and TV shows only, and ${CIRCLE.moviesOnly.length > 1 ? "see" : "sees"} none of this, not even what everyone in the family sees.</li>` : ""}
       ${adding && !adding.backed_up ? "<li>Keep your own copies too. There is only one copy of what you put here for now.</li>" : ""}

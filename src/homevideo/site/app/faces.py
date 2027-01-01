@@ -34,6 +34,13 @@ class Faces:
         self._still_paths[scene["id"]] = (scene["_frames"], paths)
         return list(paths)
 
+    def scene_files(self, sid: str) -> list[str]:
+        """The faces-database paths of a video and its stills."""
+        scene = self.library.get(sid)
+        if scene is None:
+            return []
+        return self.still_paths(scene) + ([str(scene["_video"])] if scene.get("_video") else [])
+
     def still_media(self, path: str) -> None:
         """Make sure a still has its media row, in the same library (and Immich-style
         path) as the other stills, so ``homevideo people --faces-db`` reads its names."""

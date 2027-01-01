@@ -106,6 +106,8 @@ class App(Viewer, Videos, Recuts, Changes, Photos, Items, Uploading, Discs, Serv
         # What anyone in the family adds, theirs alone (homevideo.site.added), with serve
         # --family-root.
         self.added = added
+        if added is not None and added.new_faces is not None:
+            added.new_faces.scene_files = self.scene_files
         # Daily copies of someone's iCloud photos (homevideo.site.icloud), with serve --icloud-root.
         self.icloud = icloud
         self._asking = Asking()  # (homevideo.site.status)

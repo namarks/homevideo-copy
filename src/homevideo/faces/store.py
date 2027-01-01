@@ -682,9 +682,12 @@ class FaceStore(FamilyMixin, LabelsMixin, ChangesMixin):
     def forget_faces(db, media_id: int) -> None:
         """The faces on a photo or video that is deleted for good, and what was noted about
         them. Each leaves an empty row, so that its number never means another face (a page
-        still open, a picture chosen for someone)."""
+        still open, a picture chosen for someone), and so do the changes made to it: who may be
+        told of a change goes by the pictures it was on (``changes``)."""
         mine = "(SELECT id FROM face WHERE media_id = ?)"
-        for table in ("rejection", "rejection_history", "face_history", "person_portrait"):
+        db.execute(f"""UPDATE face_history SET old_person_id = NULL, new_person_id = NULL, reason = 'gone',
+                       undone_at = COALESCE(undone_at, ?) WHERE face_id IN {mine}""", (time.time(), media_id))
+        for table in ("rejection", "rejection_history", "person_portrait"):
             db.execute(f"DELETE FROM {table} WHERE face_id IN {mine}", (media_id,))
         db.execute(f"UPDATE person SET cover_face_id = NULL WHERE cover_face_id IN {mine}", (media_id,))
         db.execute("""UPDATE face SET deleted_at = ?, embedding = NULL, person_id = NULL, score = NULL,
