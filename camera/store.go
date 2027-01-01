@@ -36,9 +36,10 @@ type settings struct {
 
 // How far a file has come.
 const (
-	here    = "here" // on this computer, to be sent
-	sent    = "sent" // the server has it, checked; not on this computer any more
-	refused = "no"   // the server can't keep it; it stays on this computer
+	here    = "here"  // on this computer, to be sent
+	sent    = "sent"  // the server has it, checked; not on this computer any more
+	refused = "no"    // the server can't keep it; it stays on this computer
+	given   = "given" // with an app that sends by itself: it has the file now (see `handOver`)
 )
 
 type record struct {
@@ -49,6 +50,7 @@ type record struct {
 	State string    `json:"state"`
 	Why   string    `json:"why,omitempty"`
 	Aside bool      `json:"aside,omitempty"` // a RAW whose JPEG goes too
+	Ref   string    `json:"ref,omitempty"`   // what that app calls it
 	At    time.Time `json:"at"`              // when it came to this state
 }
 
@@ -205,7 +207,12 @@ func (s *store) again(ago time.Duration) error {
 	any := false
 	for k, r := range s.records {
 		if r.State == refused && time.Since(r.At) >= ago {
-			r.State, r.Why, any = here, "", true
+			any = true
+			if r.Place == "" { // (its copy went with the app: it is copied again)
+				delete(s.records, k)
+				continue
+			}
+			r.State, r.Why = here, ""
 			s.records[k] = r
 		}
 	}

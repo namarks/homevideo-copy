@@ -615,9 +615,12 @@ func (c *collector) sendAll(ctx context.Context) (wrong error) {
 // isSent: the site has read it back whole. Only now does the copy here go.
 func (c *collector) isSent(one keyed, why string) error {
 	place := one.Place
-	one.State, one.Place, one.Why = sent, "", why
+	one.State, one.Place, one.Why, one.Ref = sent, "", why, ""
 	if err := c.put(one.Key, one.record); err != nil {
 		return err
+	}
+	if place == "" {
+		return nil
 	}
 	c.placing.Lock()
 	defer c.placing.Unlock()

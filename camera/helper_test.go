@@ -182,8 +182,9 @@ func TestHelperForAnApp(t *testing.T) {
 func TestHelperOnlyCopies(t *testing.T) {
 	s := start(t)
 	s.cam.add(shot(0, made("DSC00001.JPG", 2000)), shot(1, made("DSC00002.JPG", 3000), made("DSC00002.ARW", 9000)), shot(2, made("DSC00003.JPG", 4000)))
-	a := startHelper(t, s, map[string]any{"dir": filepath.Join(t.TempDir(), "login"), "photos": filepath.Join(t.TempDir(), "photos"),
-		"password": "", "collect": true, "free": 1 << 20, "log": filepath.Join(t.TempDir(), "log.txt")})
+	first := map[string]any{"dir": filepath.Join(t.TempDir(), "login"), "photos": filepath.Join(t.TempDir(), "photos"),
+		"password": s.cam.password, "collect": true, "free": 1 << 20, "log": filepath.Join(t.TempDir(), "log.txt")}
+	a := startHelper(t, s, first)
 	one := a.ask(1, map[string]any{"do": "find"})["found"].([]any)[0].(map[string]any)
 	a.ask(2, map[string]any{"do": "camera", "addr": one["addr"], "fingerprint": one["fingerprint"], "user": "cam", "password": s.cam.password})
 	count := func(state string, n int) {
@@ -235,6 +236,34 @@ func TestHelperOnlyCopies(t *testing.T) {
 	count(here, 0)
 	a.say(map[string]any{"do": "now"})
 	count(here, 1)
+
+	// An app that takes files over moves them away, and says later what became of them.
+	take := func(n int, ref string) map[string]any {
+		t.Helper()
+		f := a.ask(n, map[string]any{"do": "waiting"})["files"].([]any)[0].(map[string]any)
+		os.Remove(f["place"].(string))
+		a.ask(n+1, map[string]any{"do": "given", "key": f["key"], "ref": ref})
+		return f
+	}
+	f := take(20, "one")
+	a.end()
+	a = startHelper(t, s, first) // (also after a restart it isn't copied again)
+	count(given, 1)
+	if got := a.ask(22, map[string]any{"do": "waiting"})["files"].([]any); len(got) != 1 || got[0].(map[string]any)["ref"] != "one" {
+		t.Fatal(got)
+	}
+	a.ask(23, map[string]any{"do": "lost", "key": f["key"]})
+	a.say(map[string]any{"do": "now"})
+	count(here, 1)
+	take(30, "two")
+	a.ask(32, map[string]any{"do": "refused", "key": f["key"], "why": "taken out"})
+	count(refused, 1)
+	a.ask(33, map[string]any{"do": "again"})
+	a.say(map[string]any{"do": "now"})
+	count(here, 1)
+	take(40, "three")
+	a.ask(42, map[string]any{"do": "sent", "key": f["key"]})
+	count(sent, 4)
 	a.end()
 	if len(s.site.kept) != 0 {
 		t.Error("it sent something by itself")
