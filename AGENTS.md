@@ -1445,7 +1445,7 @@ finds photos too, so the page says "look like it" and keeps them apart from what
 
 What every tool found, in one record (`homevideo.site.understanding`): `python -m homevideo.site
 gather --config site.json [--speech DIR] [--looking DIR]` brings the transcripts, the tapes'
-descriptions and dates, the photo sorting, the documents' typed text (and what a model said about
+descriptions and dates, the photo sorting, in which photos faces were looked for, the documents' typed text (and what a model said about
 each moment of a video) into `understanding.db` beside site.db, in one form: a `reading` per item
 and tool, its `finding`s (a kind, a value, the second in the video and on the tape, or the
 document's page), and a `description` per item and writer. It sends nothing anywhere, opens no video

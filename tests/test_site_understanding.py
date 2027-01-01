@@ -199,6 +199,38 @@ def test_photo_sorting(tmp_path):
     assert reading(db, "sorting", "photo:1")
 
 
+def test_faces(site, tmp_path):  # noqa: F811
+    """How many, never whose; and what somebody added only once it was looked at."""
+    _, app, ids = site
+    record, photo = tmp_path / "understanding.db", lambda mid: f"photo:{mid}"
+    with app.faces.connect(write=True) as db:
+        old = db.execute("SELECT media_id, COUNT(*) FROM face WHERE deleted_at IS NULL AND media_id IN"
+                         " (SELECT id FROM media WHERE hidden = 0) GROUP BY media_id").fetchone()
+        new = {n: app.faces.media_id(db, f"/new/{n}.jpg", kind="image", library="Added by walt")
+               for n in ("waits", "none", "fails", "trying", "left")}
+        db.executemany("INSERT INTO face_look (media_id, owner, tries, at, done, error) VALUES (?, 'walt', ?, 5, ?, ?)",
+                       [(new["none"], 1, 1, None), (new["fails"], 1, 0, "can't read it"), (new["trying"], 1, 0, None),
+                        (new["left"], 0, 1, None)])  # (left alone: from an iCloud)
+
+    def go():
+        with app.faces.connect() as db:
+            rows = understanding.faces_found(db)
+        return run(record, "faces", rows, photos={*ids.values(), old[0], *new.values()})
+    go()
+    got = understanding.coverage(record)["readers"]["faces"]
+    assert {n: got.get(photo(m)) for n, m in new.items()} == {
+        "waits": None, "none": "nothing", "fails": "failed", "trying": None, "left": None}
+    assert got[photo(old[0])] == "done"
+    assert [(f["kind"], f["value"]) for f in findings(record, "faces", photo(old[0]))] == [("faces", str(old[1]))]
+    assert go()["new or changed"] == 0
+    with app.faces.connect(write=True) as db:
+        db.execute("DELETE FROM face_look WHERE media_id = ?", (new["fails"],))
+        db.execute("UPDATE face_look SET done = 1 WHERE media_id = ?", (new["trying"],))
+    go()
+    got = understanding.coverage(record)["readers"]["faces"]
+    assert (got.get(photo(new["fails"])), got[photo(new["trying"])]) == (None, "nothing")
+
+
 def test_document_text_by_page(tmp_path):
     assert pages("Before\n[page 1]\none\n[p. 2] two\n") == [(None, "Before"), (1, "one"), (2, "two")]
     assert pages("all of it") == [(None, "all of it")] and pages(" \n") == []
@@ -280,6 +312,7 @@ def test_gather_command_and_backup(site, tmp_path, capsys):  # noqa: F811
     assert db.read_bytes() == before
     got = understanding.coverage(beside(db))["readers"]
     assert got["speech"] == {f"photo:{ids['tabitha.jpg']}": "done"} and len(got["sorting"]) == 3
+    assert set(got["faces"]) >= {f"photo:{i}" for i in ids.values()}
     assert got["dates"]
     capsys.readouterr()
     assert main(["gather", "--config", str(config), "--speech", str(work)]) == 0

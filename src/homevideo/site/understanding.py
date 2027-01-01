@@ -48,9 +48,9 @@ SCHEMA_VERSION = 1
 # counts the items that have a description, whoever wrote it ("sheets", for the tapes).
 TAPE, CLIP, PHOTO, PAPER = "tape", "clip", "photo", "document"
 READERS = {"described": (TAPE, CLIP, PHOTO, PAPER), "speech": (TAPE, CLIP), "looking": (TAPE, CLIP, PHOTO),
-           "dates": (TAPE,), "sorting": (PHOTO,), "text": (PAPER,)}
+           "dates": (TAPE,), "sorting": (PHOTO,), "faces": (CLIP, PHOTO), "text": (PAPER,)}
 # Raised when what is taken from a reader's answers changes: they are all taken in again.
-VERSIONS = {"speech": 1, "looking": 1, "sheets": 1, "dates": 1, "sorting": 1, "text": 1}
+VERSIONS = {"speech": 1, "looking": 1, "sheets": 1, "dates": 1, "sorting": 1, "faces": 1, "text": 1}
 
 # Dates somebody or something read off this very footage. (Not "manual", which a person said,
 # nor "on-screen-inherited", carried over from the footage before it.)
@@ -393,6 +393,24 @@ class Gather:
             db.executemany("DELETE FROM reading WHERE item = ? AND reader = 'sorting'",
                            [(i,) for i in had if i not in sorted_now])
 
+    def faces(self, db, rows) -> None:
+        """Whether faces were looked for in the photos and phone videos, and how many there
+        are (never whose: faces.db says that, and only to those it may). ``rows``:
+        `faces_found`."""
+        had, known = self._had(db, "faces"), set()
+        for mid, state, count, at in rows:
+            item = f"photo:{mid}"
+            if not self.there(item):
+                continue
+            known.add(item)
+            mark = _mark(VERSIONS["faces"], state, count)
+            if not self._same(had.get(item), mark):
+                self._put(db, item, "faces", mark, state=state, made_at=at,
+                          findings=[{"kind": "faces", "value": str(count)}] if count else ())
+        with _whole(db):  # (one put back to be looked at again)
+            db.executemany("DELETE FROM reading WHERE item = ? AND reader = 'faces'",
+                           [(i,) for i in had if i not in known and self.there(i)])
+
     def text(self, db, items) -> None:
         """The typed words of the documents, page by page (``site.items.Items``). A scan
         without any is "nothing": its words are still to be read off the picture."""
@@ -438,6 +456,25 @@ def pages(words: str) -> list[tuple[int | None, str]]:
     return [(n, text.strip()) for n, text in found if text.strip()]
 
 
+def faces_found(db) -> list[tuple[int, str, int, float | None]]:
+    """(photo, state, how many faces, when) from faces.db, for each photo and video that faces
+    were looked for in. What is nobody's own is only in there once they were; for what somebody
+    added `homevideo.site.newfaces` notes it."""
+    looked = {}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'face_look'").fetchone():
+        looked = {r["media_id"]: r for r in db.execute("SELECT * FROM face_look")}
+    out = []
+    for r in db.execute("""SELECT m.id, m.library LIKE 'Added by %' AS added,
+                                  (SELECT COUNT(*) FROM face f WHERE f.media_id = m.id AND f.deleted_at IS NULL) AS n
+                           FROM media m WHERE m.hidden = 0"""):
+        look = looked.get(r["id"])
+        if look is not None and not look["done"] and look["error"]:
+            out.append((r["id"], "failed", 0, look["at"]))
+        elif look["done"] and look["tries"] if look is not None else not r["added"]:
+            out.append((r["id"], "done" if r["n"] else "nothing", r["n"], look and look["at"]))
+    return out
+
+
 def gather(serve_args, *, speech: Path | None = None, looking: Path | None = None, only=()) -> dict:
     """Bring everything in, for the site these ``serve`` options describe; returns how many
     answers were written, were the same, and are gone."""
@@ -451,10 +488,11 @@ def gather(serve_args, *, speech: Path | None = None, looking: Path | None = Non
         pass  # what is deleted for good is noted in it.)
     library = Library(serve_args.out_root, serve_args.media_root, serve_args.exclude_tape)
     library.refresh()
-    photos = None
+    photos, faces = None, []
     if serve_args.faces:
         with FaceStore(serve_args.faces, read_only=True).connect() as db:
             photos = {r[0] for r in db.execute("SELECT id FROM media WHERE hidden = 0")}
+            faces = faces_found(db)
     items = None
     roots = [*serve_args.items_root, *([serve_args.family_root] if serve_args.family_root else [])]
     if roots:
@@ -472,6 +510,8 @@ def gather(serve_args, *, speech: Path | None = None, looking: Path | None = Non
             run.tapes_told(db)
         if serve_args.photo_classes and want("sorting"):
             run.sorting(db, serve_args.photo_classes)
+        if serve_args.faces and want("faces"):
+            run.faces(db, faces)
         if items and want("text"):
             run.text(db, items)
         run.finish(db)

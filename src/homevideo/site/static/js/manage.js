@@ -179,7 +179,7 @@ async function loadServer() {
 }
 
 const READ = { described: "A description", speech: "What was said", looking: "What happens, moment by moment",
-  dates: "The date on the tape", sorting: "Sorted: good photo or clutter", text: "Typed words" };
+  dates: "The date on the tape", sorting: "Sorted: good photo or clutter", faces: "Faces", text: "Typed words" };
 const READ_KINDS = { tape: "Tape videos", clip: "Phone videos", photo: "Photos", document: "Documents" };
 
 /** How much of the library each tool has read, from the record they share. */
