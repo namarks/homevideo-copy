@@ -547,8 +547,11 @@ class Photos:
 
     def make_ready(self, media_id: int) -> None:
         """A video that just came gets its copy for playing now, in the background, so that
-        it plays at once for whoever it is shared with (`prebuild_clips` would do it at night)."""
-        self.clip(self._bare(media_id))
+        it plays at once for whoever it is shared with (`prebuild_clips` would do it at night).
+        Not while this computer's own disk is short of room, where a copy is made before it goes
+        to its place: a phone can send many at once. It is made when somebody asks for it then."""
+        if self._room():
+            self.clip(self._bare(media_id))
 
     def live_clip(self, photo: dict) -> Path | None:
         """The photo's Live Photo motion as a small MP4 (H.264, at most 1440 px, with
