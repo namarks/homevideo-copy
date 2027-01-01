@@ -113,7 +113,7 @@ def _camera(fh) -> dict:
         if kind != b"meta":
             continue
         for inner, at, to in _boxes(fh, start + 4, stop):  # (after its version and flags)
-            if inner == b"xml " and to - at <= LIMIT:
+            if inner == b"xml " and 4 < to - at <= LIMIT:
                 fh.seek(at + 4)
                 text = fh.read(to - at - 4).strip(b"\0 \r\n")
                 # (A camera's text has no document type: one that does is not opened.)

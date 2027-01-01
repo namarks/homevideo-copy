@@ -142,6 +142,11 @@ def test_what_a_video_says_of_itself(tmp_path):
     assert videotags.says(str(_sony(tmp_path / "half.mp4", SONY[:-30]))) == {}
     bomb = SONY.replace("<NonRealTimeMeta", '<!DOCTYPE a [<!ENTITY b "c">]><NonRealTimeMeta', 1)
     assert videotags.says(str(_sony(tmp_path / "bomb.mp4", bomb))) == {}
+    for n in range(5):  # (a box with no room for a text)
+        tiny = _movie(tmp_path / f"tiny{n}.mp4")
+        inside = struct.pack(">I4s", 8 + n, b"xml ") + b"\0" * n
+        tiny.write_bytes(tiny.read_bytes() + struct.pack(">I4s", 12 + len(inside), b"meta") + b"\0" * 4 + inside)
+        assert videotags.says(str(tiny)) == {}
     short = tmp_path / "short.mp4"
     short.write_bytes((tmp_path / "camera.mp4").read_bytes()[:-100])
     assert videotags.says(str(short)) == {}
