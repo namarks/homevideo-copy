@@ -389,35 +389,41 @@ func TestNothingElseGetsThePassword(t *testing.T) {
 	}
 }
 
+// The pretend camera is at 127.0.0.2, or, where that doesn't exist, at this computer's own address.
+func TestMain(m *testing.M) {
+	if l, err := net.Listen("tcp", "127.0.0.2:0"); err == nil {
+		l.Close()
+	} else {
+		skipOwn = false
+	}
+	os.Exit(m.Run())
+}
+
 func TestFoundOnTheNetwork(t *testing.T) {
 	s := start(t)
 	addr := s.settings().Known[0]
 	all, _ := look(context.Background(), s.nets(), s.port)
-	if strings.HasPrefix(addr, "127.0.0.2:") {
-		if len(all) != 1 || all[0] != (found{addr, s.cam.print}) {
-			t.Errorf("found %v", all)
-		}
-		s.change(func(x *settings) { x.Known = nil })
-		s.cam.add(shot(1, made("DSC00001.JPG", 100)))
-		// Where it never was, the network is only looked through when somebody asks.
-		if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNewNet) {
-			t.Errorf("a new network: %v", err)
-		}
-		s.asked = true
-		if n := s.visit(t); n != 1 || s.settings().Known[0] != addr {
-			t.Error("a camera with a new address isn't found")
-		}
-		// From then on by itself, but not each time.
-		s.change(func(x *settings) { x.Known = nil })
-		if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNotFound) {
-			t.Errorf("looked through again at once: %v", err)
-		}
-		s.swept = time.Time{}
-		s.visit(t)
-		s.cam.tries = 0
-	} else if len(all) != 0 { // (127.0.0.1: never looked for at this computer's own address)
+	if len(all) != 1 || all[0] != (found{addr, s.cam.print}) {
 		t.Errorf("found %v", all)
 	}
+	s.change(func(x *settings) { x.Known = nil })
+	s.cam.add(shot(1, made("DSC00001.JPG", 100)))
+	// Where it never was, the network is only looked through when somebody asks.
+	if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNewNet) {
+		t.Errorf("a new network: %v", err)
+	}
+	s.asked = true
+	if n := s.visit(t); n != 1 || s.settings().Known[0] != addr {
+		t.Error("a camera with a new address isn't found")
+	}
+	// From then on by itself, but not each time.
+	s.change(func(x *settings) { x.Known = nil })
+	if _, err := s.round(context.Background(), s.settings()); !errors.Is(err, errNotFound) {
+		t.Errorf("looked through again at once: %v", err)
+	}
+	s.swept = time.Time{}
+	s.visit(t)
+	s.cam.tries = 0
 	if got, err := lookAt(context.Background(), addr, time.Second); err != nil || got != s.cam.print || s.cam.tries != 0 {
 		t.Errorf("%v %v, %d passwords", got, err, s.cam.tries)
 	}
