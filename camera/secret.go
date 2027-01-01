@@ -17,10 +17,11 @@ import (
 )
 
 type secrets struct {
-	mu   sync.Mutex
-	file string
-	mac  bool
-	kept map[string]string // what was read, so that the keychain isn't asked each time
+	mu    sync.Mutex
+	file  string
+	mac   bool
+	given bool              // by an app that keeps them itself (helper.go): only remembered here
+	kept  map[string]string // what was read, so that the keychain isn't asked each time
 }
 
 func openSecrets(dir string) *secrets {
@@ -55,6 +56,9 @@ func (s *secrets) get(name string) (string, error) {
 	if v, ok := s.kept[name]; ok {
 		return v, nil
 	}
+	if s.given {
+		return "", nil
+	}
 	if !s.mac {
 		return s.read()[name], nil
 	}
@@ -76,6 +80,10 @@ func (s *secrets) get(name string) (string, error) {
 func (s *secrets) set(name, value string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.given {
+		s.kept[name] = value
+		return nil
+	}
 	if s.mac {
 		// (Through its input, where no other program can see it, as it could in the arguments.)
 		cmd := exec.Command("/usr/bin/security", "-i")

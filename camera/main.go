@@ -57,10 +57,13 @@ func main() {
 		err = open()
 	case "off":
 		err = off()
+	case "helper":
+		signal.Ignore(syscall.SIGPIPE) // (the app may go first)
+		err = helper(os.Stdin, os.Stdout, nil)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = errors.New("from-camera [open | run | off | version]")
+		err = errors.New("from-camera [open | run | off | helper | version]")
 	}
 	if err != nil {
 		if what == "open" && runtime.GOOS == "darwin" { // (opened from the Finder: nobody sees the log)

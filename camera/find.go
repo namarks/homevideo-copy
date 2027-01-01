@@ -46,6 +46,8 @@ func networks() []netip.Prefix {
 	return out
 }
 
+var skipOwn = true // (a pretend camera is on this computer itself)
+
 type found struct{ Addr, Fingerprint string }
 
 // look asks every address of nets. blocked: this computer itself wouldn't let us (on a Mac:
@@ -63,7 +65,7 @@ func look(ctx context.Context, nets []netip.Prefix, port string) (out []found, b
 	}
 	for _, p := range nets {
 		for a := p.Masked().Addr().Next(); p.Contains(a) && p.Contains(a.Next()); a = a.Next() {
-			if !seen[a] && !own[a.String()] {
+			if !seen[a] && !(skipOwn && own[a.String()]) {
 				seen[a] = true
 				all = append(all, a)
 			}

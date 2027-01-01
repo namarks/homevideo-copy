@@ -58,6 +58,7 @@ type store struct {
 	mu      sync.Mutex
 	set     settings
 	records map[string]record
+	writes  int // how often something was written down
 }
 
 func openStore(dir, photos string) (*store, error) {
@@ -100,6 +101,7 @@ func (s *store) write(name string, what any) error {
 	if err != nil {
 		return err
 	}
+	s.writes++
 	part := filepath.Join(s.dir, name+".part")
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {

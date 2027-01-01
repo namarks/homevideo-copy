@@ -66,11 +66,17 @@ jobs:
           name: from-camera-page
           path: pictures
           retention-days: 7
-      # The program for a Mac, for one without Go on it (camera/make-mac-app.sh takes it).
+      # The program for a Mac, for one without Go on it: camera/make-mac-app.sh takes it, and so does
+      # Blooper for the Mac. The same source always gives the same file. The other one is the tests,
+      # with the pretend camera, to try an app's screens with (helper_test.go).
       - run: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags "-s -w" -o from-camera . && shasum -a 256 from-camera
+        working-directory: camera
+      - run: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go test -c -trimpath -o from-camera.test .
         working-directory: camera
       - uses: actions/upload-artifact@v4
         with:
           name: from-camera-mac
-          path: camera/from-camera
+          path: |
+            camera/from-camera
+            camera/from-camera.test
           retention-days: 30
