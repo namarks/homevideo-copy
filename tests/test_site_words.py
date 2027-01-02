@@ -30,6 +30,19 @@ def test_terms_snippets_and_search():
     assert list(found["dog"]) == ["photo:7"] and found["zebra"] == {}
 
 
+def test_a_photo_is_found_by_whole_words():
+    def finds(word, text):
+        low = text.lower()
+        photo = search({"photo:7": [("seen", None, text, low)]}, {word: word})[word]
+        return bool(photo), bool(search({"scene:13:1": [("seen", 2.0, text, low)]}, {word: word})[word])
+    # (A photo is told in several sentences: a short word is inside another in many of them.)
+    for word, text in (("cat", "A sign indicating the way"), ("hat", "A boat that sails"), ("sun", "People at sunset")):
+        assert finds(word, text) == (False, True)
+    for word, text in (("cat", "Two cats asleep"), ("running", "A boy runs"), ("child", "Three children wave"),
+                       ("candles", "A cake with one candle"), ("t-shirt", "A man in a T-shirt.")):
+        assert finds(word, text)[0], word
+
+
 WORDS = ["running", "ran", "chased", "playing", "car", "candles", "kissing", "evening", "swim",
          "glass", "rolling", "the pier", "95", "ok"]
 
