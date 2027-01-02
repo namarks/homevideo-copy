@@ -8,14 +8,12 @@ written about the document (its title, its notes, who is in it) already has.
 
 from __future__ import annotations
 
-import re
 import sqlite3
 
 from . import understanding
-from .words import finder, snippet, word_forms
+from .words import finder, places, snippet
 
 CLOSE = 600  # letters between the first and the last word of a search, at most
-BEGINS = 5  # letters of a word from which it also finds longer ones that begin with it
 
 
 class Texts:
@@ -50,16 +48,6 @@ class Texts:
         kept = self.all()
         return {d["key"]: kept[d["key"]][1] for d in docs
                 if d["key"] in kept and kept[d["key"]][0] == understanding.text_mark(d["files"])}
-
-
-def places(term: str):
-    """A function from a text (lower case) to where the word stands in it: as itself, in
-    another of its forms, or at the start of a longer one. Not inside another word: in a
-    long text that is nearly always chance."""
-    forms = "|".join(map(re.escape, word_forms(term) or [term]))
-    longer = rf"|{re.escape(term)}" if len(term) >= BEGINS else ""
-    find = re.compile(rf"(?<!\w)(?:(?:{forms})(?!\w){longer})")
-    return lambda low: [m.start() for m in find.finditer(low)]
 
 
 def closest(found: list[list[int]]) -> tuple[int, int]:

@@ -22,6 +22,7 @@ from pathlib import Path
 KINDS = ("said", "seen")
 SNIPPET = 140  # letters of a moment shown with a result
 TERMS = 8  # words of a search looked up here
+BEGINS = 5  # letters of a word from which ``places`` also finds longer ones that begin with it
 SEGMENT = 2000  # letters kept of one stretch of speech or one description
 
 
@@ -162,14 +163,20 @@ def search(index: dict[str, list[tuple]], terms: dict[str, str]) -> dict[str, di
     """{term as asked: {item: {"kind", "at", "text"}}}: for each word, the items
     whose words hold it and the first moment that does. A plural also finds the
     singular ("candles" finds "candle") and a verb its other forms ("running" finds
-    "ran"), as the page's own search does."""
+    "ran"), as the page's own search does. What a photo shows is told at length (a
+    description with no time), so there a word counts only as a word (``places``): "cat"
+    is not in "indicating"."""
     out: dict[str, dict[str, dict]] = {}
     for asked, term in terms.items():
-        find = finder(term)
+        find, stands = finder(term), places(term)
         hits = {}
         for item, rows in index.items():
             for kind, at, text, low in rows:
-                pos, sure = find(low)
+                if kind == "seen" and at is None:
+                    pos = next(iter(stands(low)), -1)
+                    sure = pos >= 0
+                else:
+                    pos, sure = find(low)
                 # (The word itself, over an earlier one it is only a part of: run, brunch.)
                 if sure or (pos >= 0 and item not in hits):
                     hits[item] = {"kind": kind, "at": at, "text": shown(kind, text, pos)}
@@ -192,6 +199,16 @@ def finder(term: str):
         pos = next((p for p in (low.find(f) for f in forms) if p >= 0), -1)
         return pos, pos >= 0 and whole is None
     return find
+
+
+def places(term: str):
+    """A function from a text (lower case) to where the word stands in it: as itself, in
+    another of its forms, or at the start of a longer one. Not inside another word: in a
+    long text that is nearly always chance."""
+    forms = "|".join(map(re.escape, word_forms(term) or [term]))
+    longer = rf"|{re.escape(term)}" if len(term) >= BEGINS else ""
+    find = re.compile(rf"(?<!\w)(?:(?:{forms})(?!\w){longer})")
+    return lambda low: [m.start() for m in find.finditer(low)]
 
 
 LONGEST = 20.0  # seconds a moment lasts when nothing says where it ends

@@ -1409,7 +1409,9 @@ show this login with the moment and a snippet; `/api/library` says `words: true`
 there is anything to ask. The page asks only for the words its own filters did not
 understand (`deepLookup` in static/js/deep.js), counts a hit as a match of that word (`DEEP`, read
 by `textMatch`), shows the snippet on the card and opens a video two seconds before the
-moment. These words are free text like a title: a hidden person's name said on a video
+moment. In a photo's description, which is told at length, a word counts only as a word, in
+another form or at the start of a longer one (`words.places`; "cat" is not in "indicating").
+These words are free text like a title: a hidden person's name said on a video
 is not taken out. A video's words are kept by its id and second, so after a clip moves
 between two videos (`move-clips`) the tool that listens has to write both again. (After a
 new start, end or split the site moves them along itself.)
